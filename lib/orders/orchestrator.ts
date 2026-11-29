@@ -145,10 +145,12 @@ export async function crearPedido(
       config.coupons
     );
     if (!resultado.ok) throw new OrderError(resultado.motivo, 'cupon_invalido');
-    // Los cupones son solo para la primera compra: quien ya tiene un pedido vigente o pagado con este correo no puede usarlos.
+    // Los cupones son solo para la primera compra: cuenta quien ya pagó (o avisó su transferencia) con este correo.
+    // Un pedido sin pagar no cuenta: si no, quien se devuelve de la pasarela pierde el cupón al reintentar.
     const correoCliente = input.customer.email.trim().toLowerCase();
     const previos = await orders.list({ limite: 500 });
-    if (previos.some((o) => !o.esPrueba && o.customer.email.trim().toLowerCase() === correoCliente && o.status !== 'cancelled' && o.status !== 'expired')) {
+    const yaCompro = (o: Order) => ['approved', 'in_review', 'refunded'].includes(o.payment.status);
+    if (previos.some((o) => !o.esPrueba && o.customer.email.trim().toLowerCase() === correoCliente && yaCompro(o))) {
       throw new OrderError('Los cupones son solo para la primera compra. Quita el cupón para continuar.', 'cupon_invalido');
     }
     couponDiscount = resultado.descuento;
@@ -586,10 +588,14 @@ export async function aprobarPago(
   if (pedido.payment.status === 'approved') {
     // Ya estaba aprobado: puede que falte la guía si la transportadora falló
     // en el intento anterior.
-    return pedido.shipment ? pedido : crearGuia(orderId);
+    return pedido.shipment || pedido.sinExistencias ? pedido : crearGuia(orderId);
   }
 
+  let reactivar = false;
   const aprobado = await orders.update(orderId, (order) => {
+    // Se decide dentro del cerrojo: si dos avisos llegan a la vez, solo uno vuelve a apartar las unidades.
+    reactivar = Boolean(order.reservaDevuelta) && order.payment.status !== 'approved';
+    if (reactivar) order.reservaDevuelta = undefined;
     order.payment.status = 'approved';
     order.payment.approvedAt = new Date().toISOString();
     if (quien) order.payment.verifiedBy = quien;
@@ -609,6 +615,8 @@ export async function aprobarPago(
   // Comprobante de pago al correo (solo la primera vez: arriba se sale si ya estaba aprobado)
   if (aprobado && pedido.payment.method !== 'COD') enviarSinFallar(correoComprobante(aprobado), 'comprobante de pago');
 
+  if (aprobado && reactivar && !(await volverAApartar(aprobado))) return orders.byId(orderId);
+
   return crearGuia(orderId, pedido.payment.method === 'COD' ? pedido.total : undefined);
 }
 
@@ -618,7 +626,8 @@ export async function rechazarPago(
   motivo: string
 ): Promise<Order | null> {
   return orders.update(orderId, (order) => {
-    if (order.payment.status === 'approved') return order;
+    // Un rechazo que llega después de vencido no cambia nada.
+    if (order.payment.status === 'approved' || order.payment.status === 'expired') return order;
 
     order.payment.status = 'declined';
     order.payment.notes = motivo.slice(0, 500);
@@ -627,6 +636,27 @@ export async function rechazarPago(
     registrar(order, { type: 'pago_rechazado', actor, message: motivo });
     return order;
   });
+}
+
+/**
+ * Un pedido vencido que sí se pagó recupera sus unidades y su cupón. Si ya no quedan unidades, queda marcado en rojo
+ * y sin guía automática: devuelve false.
+ */
+async function volverAApartar(pedido: Order): Promise<boolean> {
+  if (pedido.coupon) await reservarUsoCupon(pedido.coupon.id, undefined);
+  const reserva = await reservarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+  const nombre = reserva.ok ? '' : pedido.lines.find((l) => l.productId === reserva.productId)?.name ?? 'un producto';
+  await orders.update(pedido.id, (order) => {
+    if (reserva.ok) {
+      registrar(order, { type: 'pago_tardio', actor: 'sistema', message: 'Se pagó después de vencer: se volvieron a apartar las unidades.' });
+    } else {
+      order.sinExistencias = true;
+      order.alerta = `Pagó después de vencer y ya no hay unidades de ${nombre}. No se generó guía: reponer o devolver el dinero.`;
+      registrar(order, { type: 'pago_tardio_sin_stock', actor: 'sistema', message: order.alerta });
+    }
+    return order;
+  });
+  return reserva.ok;
 }
 
 /**
@@ -1009,8 +1039,8 @@ export async function eliminarPedido(orderId: string, quien: string): Promise<Or
   if (!pedido.esPrueba) throw new OrderError('Solo se pueden eliminar pedidos marcados como prueba.', 'no_es_prueba');
   // Si dos personas pulsan a la vez, solo quien lo borra devuelve inventario y cupón.
   if (!(await orders.remove(orderId))) throw new OrderError('Ese pedido ya se había eliminado.', 'pedido_no_encontrado');
-  if (pedido.payment.status !== 'expired') await liberarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
-  if (pedido.coupon) await liberarUsoCupon(pedido.coupon.id);
+  if (!pedido.reservaDevuelta && pedido.payment.status !== 'expired') await liberarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+  if (pedido.coupon && !pedido.reservaDevuelta) await liberarUsoCupon(pedido.coupon.id);
   console.info(`[pedidos] ${quien} eliminó el pedido de prueba ${pedido.reference}.`);
   return pedido;
 }
@@ -1022,12 +1052,13 @@ export async function eliminarPedido(orderId: string, quien: string): Promise<Or
  * la transacción aprobada sea de la referencia del pedido y por el monto EXACTO: un abono distinto no aprueba nada
  * (queda como alerta para revisar a mano).
  */
-async function estadoVerificadoWompi(pedido: Order): Promise<'approved' | 'declined' | 'pending' | 'monto'> {
+async function estadoVerificadoWompi(pedido: Order): Promise<'approved' | 'declined' | 'pending' | 'monto' | 'sin_intento'> {
   const txs = await transaccionesPorReferencia(pedido.payment.reference);
   const propias = txs.filter((t) => t.reference === pedido.payment.reference);
+  if (propias.length === 0) return 'sin_intento';
   const aprobada = propias.find((t) => t.status === 'approved');
   if (aprobada) return aprobada.amountInCents === toCents(pedido.total) ? 'approved' : 'monto';
-  if (propias.length > 0 && propias.every((t) => t.status === 'declined')) return 'declined';
+  if (propias.every((t) => t.status === 'declined')) return 'declined';
   return 'pending';
 }
 
@@ -1109,9 +1140,15 @@ export async function expirarPendientes(): Promise<{ expirados: number; rescatad
       }
     }
 
-    await liberarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+    let vencio = false;
+    let devolver = false;
     await orders.update(pedido.id, (order) => {
+      vencio = order.payment.status === 'pending';
+      if (!vencio) return order;
+      // Si ya había vencido antes (y desde el panel se le dio otro plazo), sus unidades ya están devueltas.
+      devolver = !order.reservaDevuelta;
       order.payment.status = 'expired';
+      order.reservaDevuelta = true;
       order.status = derivarEstado(order.payment, order.shipment);
       registrar(order, {
         type: 'pedido_expirado',
@@ -1120,6 +1157,11 @@ export async function expirarPendientes(): Promise<{ expirados: number; rescatad
       });
       return order;
     });
+    if (!vencio) continue;
+    if (devolver) {
+      await liberarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+      if (pedido.coupon) await liberarUsoCupon(pedido.coupon.id);
+    }
     expirados++;
   }
 

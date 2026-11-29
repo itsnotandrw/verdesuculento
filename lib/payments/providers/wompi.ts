@@ -220,7 +220,9 @@ export async function transaccionesPorReferencia(
   referencia: string
 ): Promise<Array<{ id: string; status: PaymentStatus; reference: string; amountInCents: number }>> {
   const lista = await llamar<TransaccionWompi[]>(`/transactions?reference=${encodeURIComponent(referencia)}`);
-  return (Array.isArray(lista) ? lista : []).map((t) => ({
+  // Una respuesta rara no puede leerse como «nadie intentó pagar»: eso vence pedidos.
+  if (!Array.isArray(lista)) throw new Error('[wompi] respuesta inesperada al listar transacciones.');
+  return lista.map((t) => ({
     id: t.id,
     status: ESTADOS[t.status] ?? 'pending',
     reference: t.reference,

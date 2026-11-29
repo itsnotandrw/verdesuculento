@@ -201,6 +201,10 @@ export interface Order {
   alerta?: string;
   /** Pedido de ensayo: no cuenta en métricas ni para el cupón de primera compra, y es el único que se puede eliminar. */
   esPrueba?: boolean;
+  /** Al vencer ya devolvió sus unidades apartadas y el uso del cupón (para no devolverlos dos veces). */
+  reservaDevuelta?: boolean;
+  /** Se pagó cuando ya no quedaban unidades: la guía no se genera sola, la decide una persona. */
+  sinExistencias?: boolean;
 }
 
 export interface CreateOrderInput {
