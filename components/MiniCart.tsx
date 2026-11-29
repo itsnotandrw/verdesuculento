@@ -5,7 +5,8 @@ import Link from 'next/link';
 import { useCart } from '@/context/CartContext';
 import { formatCOP } from '@/data/catalog';
 import { useRemoveAnimation } from '@/lib/useRemoveAnimation';
-import ProductShape from './ProductShape';
+import FotoCarrito from './FotoCarrito';
+import AvisoPedidoPendiente from './AvisoPedidoPendiente';
 import PrecioPromo from './PrecioPromo';
 import { bloquearScroll, desbloquearScroll } from '@/lib/scroll-lock';
 import BotonCatalogo from '@/components/BotonCatalogo';
@@ -53,6 +54,7 @@ export default function MiniCart() {
         </div>
 
         <div className="minicart-body">
+          <AvisoPedidoPendiente alSalir={() => setOpen(false)} />
           {items.length === 0 ? (
             <div className="minicart-empty">
               <div style={{ fontSize: 56, marginBottom: 12, opacity: 0.3 }}>🌱</div>
@@ -68,8 +70,8 @@ export default function MiniCart() {
                 key={item.variantKey}
                 ref={registrarFila(item.variantKey)}
               >
-                <div className="minicart-item-img">
-                  <ProductShape product={item.product} activeColorHex={item.color.hex} />
+                <div className="minicart-item-img" style={{ position: 'relative', overflow: 'hidden' }}>
+                  <FotoCarrito product={item.product} color={item.color.hex} />
                 </div>
                 <div>
                   <div className="minicart-item-name">{item.product.name}</div>

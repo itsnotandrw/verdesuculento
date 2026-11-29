@@ -8,6 +8,7 @@ import MapaEmbed from '@/components/MapaEmbed';
 import { precalentarMapas } from '@/lib/mapas';
 import { useCategoryCounts } from '@/context/CategoryCountsContext';
 import { EVENTO_ZONA } from '@/hooks/useZonaCultivo';
+import { DESTINO_KEY } from '@/lib/destino';
 import { MUNICIPIOS, PISO_INFO, ZONA_KEY, cargarMunicipios, claveZona, masCercano, pisoDe, type Municipio } from '@/data/zonas';
 import { urlImagen } from '@/lib/image-loader';
 import { bloquearScroll, desbloquearScroll } from '@/lib/scroll-lock';
@@ -142,6 +143,7 @@ export default function ZoneSelector() {
     try {
       if (m) localStorage.setItem(ZONA_KEY, claveZona(m));
       else localStorage.removeItem(ZONA_KEY);
+      localStorage.removeItem(DESTINO_KEY); // la zona recién elegida pasa a ser el destino de envío
     } catch { /* sin storage */ }
     window.dispatchEvent(new Event(EVENTO_ZONA));
   };

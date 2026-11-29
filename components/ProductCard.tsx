@@ -21,11 +21,13 @@ interface ProductCardProps {
   product: Product;
   compact?: boolean;
   sizes?: string;
+  /** Foto que se ve al abrir la página: se descarga sin esperar. */
+  eager?: boolean;
   /** Sobrescribe la etiqueta de descuento (catálogos exclusivos de ofertas). */
   discountPct?: number;
 }
 
-export default function ProductCard({ product, compact = false, discountPct: pctOverride, sizes = '(max-width: 480px) 94vw, (max-width: 720px) 47vw, 25vw' }: ProductCardProps) {
+export default function ProductCard({ product, compact = false, eager = false, discountPct: pctOverride, sizes = '(max-width: 480px) 94vw, (max-width: 720px) 47vw, 25vw' }: ProductCardProps) {
   const { add } = useCart();
   const { open } = useQuickView();
   const agotado = useAgotado(product.id);
@@ -58,6 +60,7 @@ export default function ProductCard({ product, compact = false, discountPct: pct
               fill
               sizes={sizes}
               quality={90}
+              loading={eager ? 'eager' : undefined}
               style={{ objectFit: 'cover' }}
             />
           </>

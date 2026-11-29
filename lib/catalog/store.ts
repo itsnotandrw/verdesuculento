@@ -22,6 +22,7 @@ import { redis, getJson, setJson, conCerrojo } from '@/lib/redis';
 import { crearCacheTtl } from '@/lib/memoria';
 import { CATALOG as CATALOGO_ESTATICO } from '@/data/catalog';
 import { refrescarSitio } from '@/lib/refrescar';
+import { sinEnvioGratis } from '@/lib/textos-publicos';
 import type { Product } from '@/types';
 
 const CLAVE_CATALOGO = 'verde:catalog:v1';
@@ -37,12 +38,16 @@ export function catalogoEditable(): boolean {
 // condición de carrera del arranque.
 let siembra: Promise<Product[]> | null = null;
 
+/** Lo que se muestra: sin promesas de envío gratis heredadas de Mercado Libre. */
+const publicables = (lista: Product[]): Product[] =>
+  lista.map((p) => ({ ...p, name: sinEnvioGratis(p.name), tagline: sinEnvioGratis(p.tagline), description: sinEnvioGratis(p.description) }));
+
 /** Lee el catálogo de Redis (sin caché). Si Redis falla, lanza: el caché de memoria decide qué hacer. */
 async function leerDeRedis(): Promise<Product[]> {
   const guardado = await getJson<Product[]>(CLAVE_CATALOGO);
-  if (guardado) return guardado;
+  if (guardado) return publicables(guardado);
   if (!siembra) siembra = setJson(CLAVE_CATALOGO, CATALOGO_ESTATICO).then(() => CATALOGO_ESTATICO);
-  return siembra;
+  return publicables(await siembra);
 }
 
 // Caché de 5 s en memoria: una página llama al catálogo varias veces y cada llamada leía y analizaba 230 KB de Redis.
@@ -50,13 +55,13 @@ async function leerDeRedis(): Promise<Product[]> {
 const cacheCatalogo = crearCacheTtl(leerDeRedis, 5_000, 'catalogo');
 
 async function todosSinFiltrar(): Promise<Product[]> {
-  if (!redis) return CATALOGO_ESTATICO;
+  if (!redis) return publicables(CATALOGO_ESTATICO);
   try {
     return await cacheCatalogo.obtener();
   } catch (error) {
     // Solo si NUNCA se pudo leer (arranque con Redis caído): se sigue vendiendo con el catálogo de respaldo.
     console.error('[catalogo] Redis no respondió y no hay copia previa; usando el catálogo estático:', error instanceof Error ? error.message : error);
-    return CATALOGO_ESTATICO;
+    return publicables(CATALOGO_ESTATICO);
   }
 }
 

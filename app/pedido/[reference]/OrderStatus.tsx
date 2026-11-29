@@ -6,6 +6,7 @@ import { formatCOP } from '@/data/catalog';
 import { DIRECCION_RECOGIDA } from '@/lib/shipping/constants';
 import BotonCatalogo from '@/components/BotonCatalogo';
 import { medirCompra } from '@/lib/google-ads';
+import { useCart } from '@/context/CartContext';
 
 interface PublicOrder {
   reference: string;
@@ -100,6 +101,13 @@ export default function OrderStatus({
   const enRevision = pedido.paymentStatus === 'in_review';
   const esRecogerEnTienda = pedido.carrier === 'Recoger en tienda';
   const codPorConfirmar = pedido.paymentMethod === 'COD' && pedido.paymentStatus === 'approved' && pedido.shipmentStatus === 'not_created' && !esRecogerEnTienda;
+
+  // Cuando este pedido queda pagado (o avisado), recién ahí se descuenta del carrito.
+  const { listo, resolverPedido, count } = useCart();
+  useEffect(() => {
+    if (listo) resolverPedido(pedido.reference, pedido.paymentStatus, pedido.status);
+  }, [listo, resolverPedido, pedido.reference, pedido.paymentStatus, pedido.status]);
+  const cerradoSinPago = pedido.paymentStatus === 'declined' || pedido.paymentStatus === 'expired';
 
   // Google Ads: la compra se cuenta cuando el pago queda aprobado (una sola vez, en el navegador que hizo el pedido).
   useEffect(() => {
@@ -218,6 +226,15 @@ export default function OrderStatus({
           {pedido.paymentStatus === 'declined' && 'Este pedido fue cancelado. Si crees que es un error, escríbenos y lo revisamos.'}
           {pedido.paymentStatus === 'expired' && 'Venció el plazo de pago y liberamos el pedido. Puedes volver a armarlo cuando quieras.'}
         </p>
+
+        {cerradoSinPago && count > 0 && (
+          <div className="pay-panel" style={{ marginBottom: 32 }}>
+            <p style={{ fontSize: 14, marginBottom: 14, lineHeight: 1.55 }}>Tus productos siguen en el carrito.</p>
+            <Link href="/checkout" className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }}>
+              Intentar de nuevo <span className="btn-arrow">→</span>
+            </Link>
+          </div>
+        )}
 
         {/* --- pago con Wompi --- */}
         {urlWompi && esperandoPago && (

@@ -18,10 +18,10 @@ export async function GET(request: Request) {
     .map((s) => s.trim())
     .filter((s) => /^[A-Za-z0-9_-]{1,40}$/.test(s))
     .slice(0, 40);
-  const items: Array<{ id: string; name: string; price: number; category: string; activo: boolean }> = [];
+  const items: Array<{ id: string; name: string; price: number; category: string; image?: string; activo: boolean }> = [];
   for (const id of new Set(ids)) {
     const p = await getProductById(id);
-    if (p) items.push({ id: p.id, name: p.name, price: p.price, category: p.category, activo: p.activo !== false });
+    if (p) items.push({ id: p.id, name: p.name, price: p.price, category: p.category, image: p.images[0], activo: p.activo !== false });
   }
   return NextResponse.json({ items }, { headers: { 'Cache-Control': 'no-store' } });
 }

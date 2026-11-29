@@ -65,35 +65,31 @@ export default async function HomePage() {
       {/* Con promociones vigentes se oculta el hero principal y se muestran ellas. */}
       {promotions.length > 0 ? <PromoHero promotions={promotions} coupons={promoCoupons} /> : <HeroSection />}
 
+      {/* En celular: categorías a un toque, sin bajar toda la portada. */}
+      <CategoriasRapidas products={products} />
+
       {/* ── MARQUEE ──────────────────────────────────── */}
-      <div className="marquee" aria-label="Beneficios de Vivero Verde Suculento">
-        <div className="marquee-track">
-          {['Envío a toda Colombia', 'Garantía planta viva', 'Asesoría agronómica', 'Genética certificada', 'Empaque biodegradable',
-            'Envío a toda Colombia', 'Garantía planta viva', 'Asesoría agronómica', 'Genética certificada', 'Empaque biodegradable'].map((t, i) => (
-            <span className="marquee-item" key={i}>
-              {t}<span className="dot" />
-            </span>
-          ))}
-        </div>
-      </div>
+      <Cinta className="solo-pc" />
 
       {/* ── FEATURED PRODUCTS ────────────────────────── */}
-      <section style={{ padding: `${PAD} 0` }}>
+      <section id="destacados" className="sec-destacados" style={{ padding: `${PAD} 0` }}>
         <div className="container">
-          <div style={{ marginBottom: 28 }}>
+          <div className="destacados-titulo" style={{ marginBottom: 28 }}>
             <div className="eyebrow" style={{ marginBottom: 12 }}>SELECCIÓN DEL VIVERO</div>
             <h2 className="display" style={{ fontSize: 'clamp(40px, 6vw, 88px)' }}>
               Productos <em style={{ fontStyle: 'italic', color: 'var(--accent)' }}>destacados.</em>
             </h2>
           </div>
           <Reveal stagger className="feat-grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 20 }}>
-            {featured.map((p) => (
-              <ProductCard key={p.id} product={p} />
+            {featured.map((p, i) => (
+              <ProductCard key={p.id} product={p} eager={i < 2} sizes="(max-width: 760px) 47vw, 25vw" />
             ))}
           </Reveal>
           <p className="feat-hint" aria-hidden="true">Desliza para ver más →</p>
         </div>
       </section>
+
+      <Cinta className="solo-celular" />
 
       {/* OCULTO: cambiar SHOW_HIDDEN a true para volver a mostrar */}
       {SHOW_HIDDEN && (
@@ -383,7 +379,7 @@ const ARTICLE_PHOTOS: Record<string, string> = {
 
 function HeroSection() {
   return (
-    <section style={{ height: '100vh', minHeight: 720, position: 'relative', overflow: 'hidden', display: 'grid', placeItems: 'center' }}>
+    <section className="hero-inicio" style={{ position: 'relative', overflow: 'hidden', display: 'grid', placeItems: 'center' }}>
       {/* Foto de fondo con overlay */}
       <div className="hero-photo-bg">
         <Image
@@ -407,22 +403,54 @@ function HeroSection() {
           emphasizeStyle={{ fontStyle: 'italic', color: 'var(--hero-em)' }}
         />
         <Reveal>
-          <p style={{ fontSize: 19, color: 'var(--fg-dim)', maxWidth: 580, margin: '0 auto 36px', lineHeight: 1.5 }}>
+          <p className="hero-resumen solo-celular">Envío a toda Colombia · Garantía de planta viva</p>
+          <p className="solo-pc" style={{ fontSize: 19, color: 'var(--fg-dim)', maxWidth: 580, margin: '0 auto 36px', lineHeight: 1.5 }}>
             Frutales, ornamentales, suculentas e insumos agrícolas seleccionados por agrónomos. Envío a toda Colombia con garantía de plantas vivas.
           </p>
           <div style={{ display: 'flex', gap: 12, justifyContent: 'center', pointerEvents: 'auto', flexWrap: 'wrap' }}>
-            <Link href="/#categorias" className="btn btn-primary">
+            <a href="#destacados" className="btn btn-primary solo-celular">
+              Ver productos <span className="btn-arrow">→</span>
+            </a>
+            <Link href="/#categorias" className="btn btn-primary solo-pc">
               Ver categorías <span className="btn-arrow">→</span>
             </Link>
-            <Link href="/asesoria" className="btn btn-ghost">Contactar asesor</Link>
+            <Link href="/asesoria" className="btn btn-ghost solo-pc">Contactar asesor</Link>
           </div>
         </Reveal>
       </div>
-      <div style={{ position: 'absolute', bottom: 36, left: 0, right: 0, display: 'flex', justifyContent: 'center', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
+      <div className="solo-pc" style={{ position: 'absolute', bottom: 36, left: 0, right: 0, display: 'flex', justifyContent: 'center', flexDirection: 'column', alignItems: 'center', gap: 8, pointerEvents: 'none' }}>
         <div className="mono" style={{ fontSize: 11, color: 'var(--fg-dim)', letterSpacing: '0.22em' }}>SCROLL</div>
         <div style={{ width: 1, height: 38, background: 'linear-gradient(to bottom, var(--fg-dim), transparent)' }} />
       </div>
     </section>
+  );
+}
+
+const BENEFICIOS = ['Envío a toda Colombia', 'Garantía planta viva', 'Asesoría agronómica', 'Genética certificada', 'Empaque biodegradable'];
+
+/** Cinta de beneficios en movimiento. */
+function Cinta({ className }: { className: string }) {
+  return (
+    <div className={`marquee ${className}`} aria-label="Beneficios de Vivero Verde Suculento">
+      <div className="marquee-track">
+        {[...BENEFICIOS, ...BENEFICIOS].map((t, i) => (
+          <span className="marquee-item" key={i}>
+            {t}<span className="dot" />
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** Fila deslizable de categorías (solo celular). */
+function CategoriasRapidas({ products }: { products: Product[] }) {
+  return (
+    <nav className="fila-deslizable cat-rapidas solo-celular" aria-label="Categorías">
+      {categoriasVisibles(products).map((c) => (
+        <Link key={c.id} href={`/catalogo/${c.id}`} className="chip">{c.name}</Link>
+      ))}
+    </nav>
   );
 }
 

@@ -8,7 +8,9 @@ import { DEPARTAMENTOS } from '@/lib/shipping/zonas';
 import { ciudadesDe, OTRO_MUNICIPIO } from '@/lib/shipping/ciudades';
 import { DIRECCION_RECOGIDA } from '@/lib/shipping/constants';
 import { useRemoveAnimation } from '@/lib/useRemoveAnimation';
-import ProductShape from '@/components/ProductShape';
+import FotoCarrito from '@/components/FotoCarrito';
+import AvisoPedidoPendiente from '@/components/AvisoPedidoPendiente';
+import { guardarDestino, leerDestino } from '@/lib/destino';
 import PrecioPromo from '@/components/PrecioPromo';
 import CuponBox from '@/components/CuponBox';
 import { useCupon } from '@/hooks/useCupon';
@@ -29,6 +31,14 @@ export default function CartPage() {
   const [ciudadOtra, setCiudadOtra] = useState('');
   const [cotizando, setCotizando] = useState(false);
   const [errorEnvio, setErrorEnvio] = useState<string | null>(null);
+
+  // El municipio ya elegido en otra parte llega puesto, y el de aquí se recuerda.
+  useEffect(() => {
+    leerDestino().then((d) => { if (d) { setDepartamento((v) => v || d.departamento); setCiudad((v) => v || d.ciudad); } }).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (departamento && ciudad && ciudad !== OTRO_MUNICIPIO) guardarDestino({ departamento, ciudad });
+  }, [departamento, ciudad]);
 
   const eligiendoOtro = ciudad === OTRO_MUNICIPIO;
   const ciudadEfectiva = eligiendoOtro ? ciudadOtra.trim() : ciudad;
@@ -114,6 +124,7 @@ export default function CartPage() {
     return (
       <div className="page-section" style={{ paddingTop: 160, textAlign: 'center' }}>
         <div style={{ width: 64, height: 80, background: 'var(--border-strong)', borderRadius: '50% 0 50% 50%', transform: 'rotate(-15deg)', margin: '0 auto 24px', opacity: 0.25 }} />
+        <div className="container" style={{ maxWidth: 560 }}><AvisoPedidoPendiente /></div>
         <h1 className="display" style={{ fontSize: 'clamp(48px, 6vw, 88px)', marginBottom: 20 }}>
           Tu carrito está <em style={{ color: 'var(--accent)' }}>vacío.</em>
         </h1>
@@ -131,6 +142,7 @@ export default function CartPage() {
           <span style={{ color: 'var(--fg-mute)' }}>/</span>
           <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)' }}>Carrito</span>
         </nav>
+        <AvisoPedidoPendiente />
         <div className="eyebrow" style={{ marginBottom: 16 }}>CARRITO</div>
         <h1 className="display" style={{ fontSize: 'clamp(48px, 7vw, 100px)', marginBottom: 56 }}>
           {count} {count === 1 ? 'producto' : 'productos'}<em style={{ color: 'var(--accent)' }}>.</em>
@@ -146,8 +158,8 @@ export default function CartPage() {
                 className={`cart-row-exit ${removingKeys.has(item.variantKey) ? 'removing' : ''}`}
                 style={{ display: 'grid', gridTemplateColumns: '88px 1fr', gap: 20, alignItems: 'center' }}
               >
-                <Link href={`/producto/${item.product.id}`} style={{ width: 88, height: 88, background: 'var(--bg-elev)', borderRadius: 12, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-                  <ProductShape product={item.product} activeColorHex={item.color.hex} />
+                <Link href={`/producto/${item.product.id}`} style={{ width: 88, height: 88, background: 'var(--bg-elev)', borderRadius: 12, display: 'grid', placeItems: 'center', flexShrink: 0, position: 'relative', overflow: 'hidden' }}>
+                  <FotoCarrito product={item.product} color={item.color.hex} />
                 </Link>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap', alignItems: 'flex-start' }}>
                   <div>
@@ -207,7 +219,7 @@ export default function CartPage() {
                       setCiudad('');
                       setCiudadOtra('');
                     }}
-                    style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 8, padding: '10px 14px', color: 'var(--fg)', fontSize: 14, outline: 'none', marginBottom: 10 }}
+                    style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 8, padding: '10px 14px', color: 'var(--fg)', fontSize: 16, outline: 'none', marginBottom: 10 }}
                   >
                     <option value="">Selecciona tu departamento</option>
                     {DEPARTAMENTOS.map((d) => (
@@ -219,7 +231,7 @@ export default function CartPage() {
                     value={ciudad}
                     onChange={(e) => setCiudad(e.target.value)}
                     disabled={!departamento}
-                    style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 8, padding: '10px 14px', color: 'var(--fg)', fontSize: 14, outline: 'none' }}
+                    style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 8, padding: '10px 14px', color: 'var(--fg)', fontSize: 16, outline: 'none' }}
                   >
                     <option value="">{departamento ? 'Selecciona tu ciudad' : 'Elige primero el departamento'}</option>
                     {departamento && ciudadesDe(departamento).map((c) => (
@@ -233,7 +245,7 @@ export default function CartPage() {
                       value={ciudadOtra}
                       onChange={(e) => setCiudadOtra(e.target.value)}
                       placeholder="Escribe el nombre de tu municipio"
-                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 8, padding: '10px 14px', color: 'var(--fg)', fontSize: 14, outline: 'none', marginTop: 10 }}
+                      style={{ width: '100%', background: 'var(--bg)', border: '1px solid var(--border-strong)', borderRadius: 8, padding: '10px 14px', color: 'var(--fg)', fontSize: 16, outline: 'none', marginTop: 10 }}
                     />
                   )}
                 </>

@@ -110,6 +110,8 @@ export async function limitarBusquedaPedidos(ip: string): Promise<boolean> {
 const LIMITES = {
   cupon: [12, 60_000],
   cotizar: [20, 60_000],
+  // La ficha del producto cotiza sola: con cupo aparte para que nunca le quite el suyo al pago.
+  'cotizar-ficha': [30, 60_000],
   cobertura: [30, 60_000],
   buscar: [40, 60_000],
   carrito: [40, 60_000],

@@ -5,7 +5,8 @@ import type { CartItem, Product, ProductColor } from '@/types';
 import { usePromo } from '@/context/PromoContext';
 import type { PrecioProducto } from '@/lib/promo-precios';
 import { trackEvento } from '@/components/Trafico';
-import { conversionAds } from '@/lib/google-ads';
+import { conversionAds, medirCompra } from '@/lib/google-ads';
+import { CLAVE_PENDIENTE, desenlace, escribirPendiente, interpretarPendiente, leerPendiente, type PedidoPendiente } from '@/lib/pedido-pendiente';
 import { estaAgotado } from '@/hooks/useAgotados';
 
 interface AddOptions {
@@ -34,6 +35,14 @@ interface CartContextValue {
   updateQty: (variantKey: string, delta: number) => void;
   remove: (variantKey: string) => void;
   clear: () => void;
+  /** El carrito ya se leyó del navegador (antes de eso está vacío sin estarlo). */
+  listo: boolean;
+  /** Pedido creado en este navegador que sigue sin pagar. */
+  pendiente: PedidoPendiente | null;
+  anotarPendiente: (pedido: PedidoPendiente) => void;
+  ocultarPendiente: () => void;
+  /** Con el estado de un pedido: si es el pendiente y ya se pagó, descuenta del carrito lo pedido. */
+  resolverPedido: (ref: string, estadoPago: string, estadoPedido?: string) => void;
 }
 
 const CartContext = createContext<CartContextValue | null>(null);
@@ -63,6 +72,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const [open, setOpen] = useState(false);
   const [shipping, setShipping] = useState<CartContextValue['shipping']>(null);
   const [couponCode, setCouponCode] = useState('');
+  const [pendiente, setPendiente] = useState<PedidoPendiente | null>(null);
   const { precio } = usePromo();
   const linePrice = useCallback((item: CartItem) => precio(item.product, item.qty), [precio]);
 
@@ -75,9 +85,13 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       setCouponCode(g?.cupon ?? '');
     };
     try { aplicar(localStorage.getItem(CLAVE)); } catch { /* sin almacenamiento: carrito solo en memoria */ }
+    setPendiente(leerPendiente());
     setCargado(true);
     // Otra pestaña cambió el carrito.
-    const otraPestana = (e: StorageEvent) => { if (e.key === CLAVE) aplicar(e.newValue); };
+    const otraPestana = (e: StorageEvent) => {
+      if (e.key === CLAVE) aplicar(e.newValue);
+      if (e.key === CLAVE_PENDIENTE) setPendiente(interpretarPendiente(e.newValue));
+    };
     window.addEventListener('storage', otraPestana);
     return () => window.removeEventListener('storage', otraPestana);
   }, []);
@@ -125,8 +139,69 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     setItems((prev) => prev.filter((i) => i.variantKey !== variantKey));
   }, []);
 
-  // Se borra del navegador al instante: tras comprar se salta a la pasarela y no puede quedar el carrito viejo.
+  // Se borra del navegador al instante: tras un pedido confirmado se cambia de página y no puede quedar el carrito viejo.
   const clear = useCallback(() => { setItems([]); setCouponCode(''); try { localStorage.removeItem(CLAVE); } catch { /* sin almacenamiento */ } }, []);
+
+  const anotarPendiente = useCallback((pedido: PedidoPendiente) => { escribirPendiente(pedido); setPendiente(pedido); }, []);
+
+  const ocultarPendiente = useCallback(() => {
+    const p = leerPendiente();
+    if (!p) return;
+    escribirPendiente({ ...p, oculto: true });
+    setPendiente({ ...p, oculto: true });
+  }, []);
+
+  const resolverPedido = useCallback((ref: string, estadoPago: string, estadoPedido?: string) => {
+    const p = leerPendiente();
+    if (!p || p.ref !== ref) return;
+    const fin = desenlace(estadoPago, estadoPedido);
+    if (fin === 'pendiente') return;
+    escribirPendiente(null);
+    setPendiente(null);
+    if (fin !== 'pagado') return; // rechazado o vencido: el carrito se conserva para reintentar
+    // Se descuenta solo lo que iba en ese pedido: lo agregado después se queda.
+    setItems((prev) =>
+      prev.flatMap((i) => {
+        const queda = i.qty - (p.lineas.find((l) => l.k === i.variantKey)?.q ?? 0);
+        return queda <= 0 ? [] : [queda === i.qty ? i : { ...i, qty: queda }];
+      })
+    );
+    setCouponCode('');
+  }, []);
+
+  // Con un pedido sin pagar, al abrir la tienda (o al volver a ella) se pregunta en qué quedó.
+  useEffect(() => {
+    if (!cargado) return;
+    let vivo = true;
+    let ultima = 0;
+    const revisar = async () => {
+      const p = leerPendiente();
+      setPendiente(p);
+      if (!p || Date.now() - ultima < 8_000) return;
+      ultima = Date.now();
+      try {
+        // Con Wompi se le pregunta también a la pasarela, por si su aviso no ha llegado.
+        if (p.metodo === 'WOMPI') await fetch(`/api/payments/status/${encodeURIComponent(p.pagoRef)}`, { cache: 'no-store' }).catch(() => undefined);
+        const r = await fetch(`/api/orders/${p.ref}`, { cache: 'no-store' });
+        if (!vivo) return;
+        if (r.status === 404) { resolverPedido(p.ref, 'expired'); return; }
+        if (!r.ok) return;
+        const { order } = (await r.json()) as { order?: { paymentStatus: string; status: string; total: number } };
+        if (!order || !vivo) return;
+        if (order.paymentStatus === 'approved') void medirCompra(p.ref, order.total);
+        resolverPedido(p.ref, order.paymentStatus, order.status);
+      } catch { /* sin conexión: se reintenta la próxima vez */ }
+    };
+    const alVolver = () => { if (document.visibilityState === 'visible') void revisar(); };
+    void revisar();
+    window.addEventListener('pageshow', alVolver);
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      vivo = false;
+      window.removeEventListener('pageshow', alVolver);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
+  }, [cargado, resolverPedido]);
 
   // Mantiene los precios del carrito iguales a los del admin: al cambiar los productos y al abrir el carrito.
   const ids = Array.from(new Set(items.map((i) => i.product.id))).sort().join(',');
@@ -135,16 +210,19 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     let vivo = true;
     fetch(`/api/carrito/sync?ids=${encodeURIComponent(ids)}`, { cache: 'no-store' })
       .then((r) => (r.ok ? r.json() : null))
-      .then((j: { items: Array<{ id: string; name: string; price: number; category: string }> } | null) => {
+      .then((j: { items: Array<{ id: string; name: string; price: number; category: string; image?: string }> } | null) => {
         if (!vivo || !j) return;
         const actual = new Map(j.items.map((p) => [p.id, p]));
         setItems((prev) => {
           let cambio = false;
           const next = prev.map((i) => {
             const p = actual.get(i.product.id);
-            if (!p || (p.price === i.product.price && p.name === i.product.name && p.category === i.product.category)) return i;
+            if (!p) return i;
+            const foto = p.image ?? i.product.images[0];
+            if (p.price === i.product.price && p.name === i.product.name && p.category === i.product.category && foto === i.product.images[0]) return i;
             cambio = true;
-            return { ...i, product: { ...i.product, price: p.price, name: p.name, category: p.category } };
+            const images = foto ? [foto, ...i.product.images.slice(1)] : i.product.images;
+            return { ...i, product: { ...i.product, price: p.price, name: p.name, category: p.category, images } };
           });
           return cambio ? next : prev;
         });
@@ -158,7 +236,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const count = items.reduce((s, i) => s + i.qty, 0);
 
   return (
-    <CartContext.Provider value={{ items, count, subtotal, listSubtotal, linePrice, couponCode, setCouponCode, open, setOpen, shipping, setShipping, add, updateQty, remove, clear }}>
+    <CartContext.Provider value={{ items, count, subtotal, listSubtotal, linePrice, couponCode, setCouponCode, open, setOpen, shipping, setShipping, add, updateQty, remove, clear, listo: cargado, pendiente, anotarPendiente, ocultarPendiente, resolverPedido }}>
       {children}
     </CartContext.Provider>
   );

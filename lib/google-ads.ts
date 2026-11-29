@@ -112,7 +112,8 @@ export async function medirCompra(referencia: string, total: number) {
     const real = location.pathname + location.search;
     const mostrar = (ruta: string) => History.prototype.replaceState.call(history, history.state, '', ruta);
     let restaurada = false;
-    const restaurar = () => { if (!restaurada) { restaurada = true; mostrar(real); } };
+    // Si el visitante ya cambió de página, no se le pisa la dirección.
+    const restaurar = () => { if (!restaurada) { restaurada = true; if (location.pathname === RUTA_COMPRA) mostrar(real); } };
     mostrar(RUTA_COMPRA);
     conversionAds('compra', total, id, () => setTimeout(restaurar, 1500));
     setTimeout(restaurar, 6000); // respaldo si un bloqueador impide el envío

@@ -14,7 +14,8 @@ import type { OrderLine } from '@/lib/orders/types';
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: Request) {
-  const excedido = await limitarPeticion(request, 'cotizar');
+  const desdeFicha = new URL(request.url).searchParams.has('ficha');
+  const excedido = await limitarPeticion(request, desdeFicha ? 'cotizar-ficha' : 'cotizar');
   if (excedido) return excedido;
 
   try {

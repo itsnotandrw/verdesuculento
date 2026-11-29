@@ -8,7 +8,7 @@ import { formatCOP } from '@/data/catalog';
 import { DEPARTAMENTOS } from '@/lib/shipping/zonas';
 import { ciudadesDe, OTRO_MUNICIPIO } from '@/lib/shipping/ciudades';
 import { RECOGER_TIENDA_QUOTE_ID, DIRECCION_RECOGIDA } from '@/lib/shipping/constants';
-import ProductShape from '@/components/ProductShape';
+import FotoCarrito from '@/components/FotoCarrito';
 import PrecioPromo from '@/components/PrecioPromo';
 import CuponBox from '@/components/CuponBox';
 import { LogoEnvio, LogoPago } from '@/components/LogosCheckout';
@@ -17,6 +17,8 @@ import { tokenRecaptcha } from '@/lib/recaptcha-cliente';
 import AvisoRecaptcha from '@/components/AvisoRecaptcha';
 import BotonCatalogo from '@/components/BotonCatalogo';
 import { anotarPedidoPorMedir, conversionAds } from '@/lib/google-ads';
+import AvisoPedidoPendiente from '@/components/AvisoPedidoPendiente';
+import { guardarDestino, leerDestino } from '@/lib/destino';
 
 const STEPS = ['Envío', 'Pago'];
 
@@ -44,8 +46,8 @@ interface Metodo {
 }
 
 interface FormData {
-  nombre: string;
-  apellido: string;
+  /** Un solo campo en pantalla; al enviar se separa en nombre y apellido. */
+  nombreCompleto: string;
   email: string;
   telefono: string;
   /**
@@ -70,22 +72,29 @@ interface FormData {
 }
 
 const INITIAL_FORM: FormData = {
-  nombre: '', apellido: '', email: '', telefono: '', documento: '',
+  nombreCompleto: '', email: '', telefono: '', documento: '',
   ciudad: '', ciudadOtra: '', departamento: '', direccion: '', barrio: '', notas: '', codigoPostal: '',
 };
 
 const CAMPOS_REQUERIDOS_DOMICILIO: Array<keyof FormData> = [
-  'nombre', 'apellido', 'email', 'telefono', 'documento', 'ciudad', 'departamento', 'direccion',
+  'departamento', 'ciudad', 'nombreCompleto', 'telefono', 'documento', 'email', 'direccion',
 ];
 // Recoger en tienda no necesita nada de dirección -- solo identificar a quién
 // le entregamos.
 const CAMPOS_REQUERIDOS_RECOGER: Array<keyof FormData> = [
-  'nombre', 'apellido', 'email', 'telefono', 'documento',
+  'nombreCompleto', 'telefono', 'documento', 'email',
 ];
+
+/** «María José Pérez Gómez» → nombre «María José», apellido «Pérez Gómez». Con dos o tres palabras, la primera es el nombre. */
+function partirNombre(completo: string) {
+  const partes = completo.trim().split(/\s+/);
+  const corte = partes.length >= 4 ? 2 : 1;
+  return { nombre: partes.slice(0, corte).join(' ').slice(0, 60), apellido: partes.slice(corte).join(' ').slice(0, 60) };
+}
 
 export default function CheckoutPage() {
   const router = useRouter();
-  const { items, subtotal, count, clear, couponCode } = useCart();
+  const { items, subtotal, count, clear, couponCode, anotarPendiente } = useCart();
 
   const [step, setStep] = useState(0);
   const [form, setForm] = useState<FormData>(INITIAL_FORM);
@@ -108,6 +117,7 @@ export default function CheckoutPage() {
   const [errorPedido, setErrorPedido] = useState<string | null>(null);
   const [autorizaDatos, setAutorizaDatos] = useState(false);
   const [faltaAutorizar, setFaltaAutorizar] = useState(false);
+  const [verNotas, setVerNotas] = useState(false);
 
   const quote = quotes.find((q) => q.id === quoteId) ?? null;
   const cupon = useCupon();
@@ -119,6 +129,21 @@ export default function CheckoutPage() {
   const recargoCod = metodo === 'COD' && quote && quote.id in codOpciones ? codOpciones[quote.id] : 0;
   const envio = (quote?.cost ?? 0) + recargoCod;
   const total = subtotal - descuentoCupon + envio;
+
+  // Quien se devuelve desde la pasarela encuentra la página como la dejó: se reactiva el botón.
+  useEffect(() => {
+    const volvio = (e: PageTransitionEvent) => { if (e.persisted) setEnviando(false); };
+    window.addEventListener('pageshow', volvio);
+    return () => window.removeEventListener('pageshow', volvio);
+  }, []);
+
+  // El municipio que ya eligió (en un producto o en su zona de cultivo) llega puesto, y el que elija aquí se recuerda.
+  useEffect(() => {
+    leerDestino().then((d) => { if (d) setForm((prev) => (prev.departamento ? prev : { ...prev, ...d })); }).catch(() => undefined);
+  }, []);
+  useEffect(() => {
+    if (form.departamento && form.ciudad && form.ciudad !== OTRO_MUNICIPIO) guardarDestino({ departamento: form.departamento, ciudad: form.ciudad });
+  }, [form.departamento, form.ciudad]);
 
   // Google Ads: «inició el pago», una vez por visita y solo con productos en el carrito.
   useEffect(() => {
@@ -260,6 +285,7 @@ export default function CheckoutPage() {
   if (count === 0 && !enviando) {
     return (
       <div className="page-section" style={{ paddingTop: 160, textAlign: 'center' }}>
+        <div className="container" style={{ maxWidth: 560 }}><AvisoPedidoPendiente /></div>
         <h1 className="display" style={{ fontSize: 'clamp(44px, 9vw, 72px)', marginBottom: 20 }}>Carrito vacío.</h1>
         <BotonCatalogo className="btn btn-primary">Ver catálogo →</BotonCatalogo>
       </div>
@@ -290,6 +316,9 @@ export default function CheckoutPage() {
     if (modoEntrega === 'domicilio' && eligiendoOtro && !form.ciudadOtra.trim()) {
       nuevos.ciudadOtra = 'Requerido';
     }
+    if (form.nombreCompleto.trim() && form.nombreCompleto.trim().split(/\s+/).length < 2) {
+      nuevos.nombreCompleto = 'Escribe nombre y apellido';
+    }
     if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
       nuevos.email = 'Email inválido';
     }
@@ -301,9 +330,18 @@ export default function CheckoutPage() {
   };
 
   const continuarAPago = () => {
-    if (!validarEnvio()) return;
+    if (!validarEnvio()) {
+      // En celular los campos quedan muy arriba del botón: se lleva al cliente al primero que falta.
+      setTimeout(() => {
+        const falta = document.querySelector<HTMLElement>('.checkout-input[aria-invalid="true"]');
+        falta?.focus({ preventScroll: true });
+        falta?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }, 50);
+      return;
+    }
     if (!quoteId) {
       setErrorEnvio('Elige una opción de envío para continuar.');
+      document.querySelector('.opciones-envio')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       return;
     }
     setStep(1);
@@ -319,7 +357,7 @@ export default function CheckoutPage() {
     try {
       // `ciudadOtra` es un campo solo de este formulario, para el caso "Otro
       // municipio…"; la API espera `ciudad` con el nombre real ya resuelto.
-      const { ciudadOtra: _ciudadOtra, ...datosEnvio } = form;
+      const { ciudadOtra: _ciudadOtra, nombreCompleto, ...datosEnvio } = form;
 
       // Recoger en tienda: se manda la dirección de la propia tienda en vez
       // de los campos de dirección (vacíos, ni se mostraron) -- así el
@@ -338,6 +376,7 @@ export default function CheckoutPage() {
           recaptchaToken,
           autorizaDatos: true,
           ...datosEnvio,
+          ...partirNombre(nombreCompleto),
           ...direccionFinal,
           method: metodo,
           quoteId,
@@ -354,10 +393,21 @@ export default function CheckoutPage() {
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.error ?? 'No pudimos crear el pedido.');
 
-      // El carrito se limpia solo cuando el pedido ya existe en el servidor: si
-      // algo falla, el cliente no pierde lo que había armado.
-      clear();
+      // El carrito solo se vacía si el pedido ya quedó confirmado (contra entrega). Si falta pagar, se conserva y
+      // se anota el pedido: quien se devuelve sin pagar lo retoma, y se descuenta cuando el pago se aprueba.
       anotarPedidoPorMedir(datos.order.reference);
+      if (datos.order.paymentStatus === 'approved') {
+        clear();
+      } else {
+        anotarPendiente({
+          ref: datos.order.reference,
+          pagoRef: datos.order.paymentReference,
+          metodo,
+          total: datos.order.total,
+          lineas: items.map((i) => ({ k: i.variantKey, q: i.qty })),
+          t: Date.now(),
+        });
+      }
       // Wompi: se manda al cliente a la página segura de pago; el pedido ya existe y esperará el aviso de Wompi.
       const instrucciones = datos.intent?.instructions as { kind?: string; url?: string } | undefined;
       if (instrucciones?.kind === 'redirect' && instrucciones.url) {
@@ -372,9 +422,76 @@ export default function CheckoutPage() {
     }
   };
 
+  // Función (no componente) para que escribir no haga perder el foco.
+  const campo = (field: keyof FormData) => {
+    const f = CAMPOS.find((c) => c.field === field)!;
+    return (
+      <div key={f.field} style={{ gridColumn: f.full ? '1 / -1' : undefined, minWidth: 0 }}>
+        <label htmlFor={`checkout-${f.field}`} className="checkout-label">
+          {f.label}{' '}
+          {errors[f.field] && (
+            <span style={{ color: '#ef4444', textTransform: 'none', letterSpacing: 0 }}>({errors[f.field]})</span>
+          )}
+        </label>
+
+        {f.field === 'departamento' ? (
+          <select
+            id="checkout-departamento"
+            className="checkout-input"
+            value={form.departamento}
+            onChange={(e) => updateField('departamento', e.target.value)}
+            aria-invalid={!!errors.departamento}
+            style={{ borderColor: errors.departamento ? '#ef4444' : undefined }}
+          >
+            <option value="">Selecciona…</option>
+            {DEPARTAMENTOS.map((d) => (
+              <option key={d} value={d}>{d}</option>
+            ))}
+          </select>
+        ) : f.field === 'ciudad' ? (
+          // Desplegable, no texto libre: así nadie llega a "Bogota"
+          // sin tilde o "Medellin" mal escrito y se topa con un
+          // rechazo de cotización que no entiende. Depende del
+          // departamento — sin uno elegido, solo hay un aviso.
+          <select
+            id="checkout-ciudad"
+            className="checkout-input"
+            value={form.ciudad}
+            onChange={(e) => updateField('ciudad', e.target.value)}
+            disabled={!form.departamento}
+            aria-invalid={!!errors.ciudad}
+            style={{ borderColor: errors.ciudad ? '#ef4444' : undefined }}
+          >
+            <option value="">
+              {form.departamento ? 'Selecciona…' : '—'}
+            </option>
+            {form.departamento &&
+              ciudadesDe(form.departamento).map((c) => (
+                <option key={c} value={c}>{c}</option>
+              ))}
+          </select>
+        ) : (
+          <input
+            id={`checkout-${f.field}`}
+            type={f.type}
+            inputMode={f.inputMode}
+            autoComplete={f.autoComplete}
+            placeholder={f.placeholder}
+            value={form[f.field]}
+            onChange={(e) => updateField(f.field, e.target.value)}
+            aria-invalid={!!errors[f.field]}
+            className="checkout-input"
+            style={{ borderColor: errors[f.field] ? '#ef4444' : undefined }}
+          />
+        )}
+      </div>
+    );
+  };
+
   return (
-    <div className="page-section" style={{ paddingTop: 120 }}>
+    <div className="page-section pag-checkout" style={{ paddingTop: 120 }}>
       <div className="container" style={{ maxWidth: 960 }}>
+        {!enviando && <AvisoPedidoPendiente />}
         <div className="checkout-steps" role="navigation" aria-label="Pasos del checkout">
           {STEPS.map((s, i) => (
             <div key={s} style={{ display: 'flex', alignItems: 'center', flex: i < STEPS.length - 1 ? 1 : undefined, minWidth: 0 }}>
@@ -425,94 +542,39 @@ export default function CheckoutPage() {
                 </p>
               )}
 
-              <div className="checkout-fields-grid">
-                {CAMPOS.filter((f) => modoEntrega === 'domicilio' || !f.soloDomicilio).map((f) => (
-                  <div key={f.field} style={{ gridColumn: f.full ? '1 / -1' : undefined, minWidth: 0 }}>
-                    <label htmlFor={`checkout-${f.field}`} className="checkout-label">
-                      {f.label}{' '}
-                      {errors[f.field] && (
-                        <span style={{ color: '#ef4444', textTransform: 'none', letterSpacing: 0 }}>({errors[f.field]})</span>
-                      )}
-                    </label>
-
-                    {f.field === 'departamento' ? (
-                      <select
-                        id="checkout-departamento"
-                        className="checkout-input"
-                        value={form.departamento}
-                        onChange={(e) => updateField('departamento', e.target.value)}
-                        aria-invalid={!!errors.departamento}
-                        style={{ borderColor: errors.departamento ? '#ef4444' : undefined }}
-                      >
-                        <option value="">Selecciona…</option>
-                        {DEPARTAMENTOS.map((d) => (
-                          <option key={d} value={d}>{d}</option>
-                        ))}
-                      </select>
-                    ) : f.field === 'ciudad' ? (
-                      // Desplegable, no texto libre: así nadie llega a "Bogota"
-                      // sin tilde o "Medellin" mal escrito y se topa con un
-                      // rechazo de cotización que no entiende. Depende del
-                      // departamento — sin uno elegido, solo hay un aviso.
-                      <select
-                        id="checkout-ciudad"
-                        className="checkout-input"
-                        value={form.ciudad}
-                        onChange={(e) => updateField('ciudad', e.target.value)}
-                        disabled={!form.departamento}
-                        aria-invalid={!!errors.ciudad}
-                        style={{ borderColor: errors.ciudad ? '#ef4444' : undefined }}
-                      >
-                        <option value="">
-                          {form.departamento ? 'Selecciona…' : 'Elige primero el departamento'}
-                        </option>
-                        {form.departamento &&
-                          ciudadesDe(form.departamento).map((c) => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                      </select>
-                    ) : (
-                      <input
-                        id={`checkout-${f.field}`}
-                        type={f.type}
-                        inputMode={f.inputMode}
-                        autoComplete={f.autoComplete}
-                        placeholder={f.placeholder}
-                        value={form[f.field]}
-                        onChange={(e) => updateField(f.field, e.target.value)}
-                        aria-invalid={!!errors[f.field]}
-                        className="checkout-input"
-                        style={{ borderColor: errors[f.field] ? '#ef4444' : undefined }}
-                      />
+              {modoEntrega === 'domicilio' && (
+                <>
+                  <div className="eyebrow paso-titulo">1 · ¿A dónde enviamos?</div>
+                  <div className="checkout-fields-grid campos-destino">
+                    {campo('departamento')}
+                    {campo('ciudad')}
+                    {eligiendoOtro && (
+                      <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
+                        <label htmlFor="checkout-ciudad-otra" className="checkout-label">
+                          Nombre del municipio{' '}
+                          {errors.ciudadOtra && (
+                            <span style={{ color: '#ef4444', textTransform: 'none', letterSpacing: 0 }}>({errors.ciudadOtra})</span>
+                          )}
+                        </label>
+                        <input
+                          id="checkout-ciudad-otra"
+                          type="text"
+                          autoComplete="address-level2"
+                          placeholder="Escribe el nombre de tu municipio"
+                          value={form.ciudadOtra}
+                          onChange={(e) => updateField('ciudadOtra', e.target.value)}
+                          aria-invalid={!!errors.ciudadOtra}
+                          className="checkout-input"
+                          style={{ borderColor: errors.ciudadOtra ? '#ef4444' : undefined }}
+                        />
+                      </div>
                     )}
                   </div>
-                ))}
-
-                {modoEntrega === 'domicilio' && eligiendoOtro && (
-                  <div style={{ gridColumn: '1 / -1', minWidth: 0 }}>
-                    <label htmlFor="checkout-ciudad-otra" className="checkout-label">
-                      Nombre del municipio{' '}
-                      {errors.ciudadOtra && (
-                        <span style={{ color: '#ef4444', textTransform: 'none', letterSpacing: 0 }}>({errors.ciudadOtra})</span>
-                      )}
-                    </label>
-                    <input
-                      id="checkout-ciudad-otra"
-                      type="text"
-                      autoComplete="address-level2"
-                      placeholder="Escribe el nombre de tu municipio"
-                      value={form.ciudadOtra}
-                      onChange={(e) => updateField('ciudadOtra', e.target.value)}
-                      aria-invalid={!!errors.ciudadOtra}
-                      className="checkout-input"
-                      style={{ borderColor: errors.ciudadOtra ? '#ef4444' : undefined }}
-                    />
-                  </div>
-                )}
-              </div>
+                </>
+              )}
 
               {/* --- opciones de envío --- */}
-              <div style={{ marginTop: 40 }}>
+              <div className="opciones-envio">
                 <div className="eyebrow" style={{ marginBottom: 16 }}>Opciones de envío</div>
 
                 {modoEntrega === 'domicilio' && (!form.departamento || !ciudadEfectiva) ? (
@@ -573,12 +635,32 @@ export default function CheckoutPage() {
                 )}
               </div>
 
-              <button className="btn btn-primary" style={{ marginTop: 32 }} onClick={continuarAPago}>
+              <div className="eyebrow paso-titulo paso-datos">{modoEntrega === 'domicilio' ? '2 · Tus datos' : 'Tus datos'}</div>
+              <div className="checkout-fields-grid">
+                {CAMPOS.filter((f) => !['departamento', 'ciudad', 'notas'].includes(f.field) && (modoEntrega === 'domicilio' || !f.soloDomicilio)).map((f) => campo(f.field))}
+                {modoEntrega === 'domicilio' && (verNotas || form.notas
+                  ? campo('notas')
+                  : <button type="button" className="ver-notas" onClick={() => setVerNotas(true)}>+ Añadir apto, torre o punto de referencia</button>)}
+              </div>
+
+              <button className="btn btn-primary solo-pc" style={{ marginTop: 32 }} onClick={continuarAPago}>
                 Continuar al pago <span className="btn-arrow">→</span>
               </button>
             </div>
 
             <OrderSummary items={items} subtotal={subtotal} envio={envio} total={total} quote={quote} descuentoCupon={descuentoCupon} cuponCode={cupon.code} recargoCod={recargoCod} />
+          </div>
+        )}
+
+        {step === 0 && (
+          <div className="barra-continuar solo-celular">
+            <div>
+              <span>{quote ? (quote.costLabel ? 'Total sin domicilio' : 'Total con envío') : 'Productos'}</span>
+              <strong>{formatCOP(quote ? total : subtotal - descuentoCupon)}</strong>
+            </div>
+            <button type="button" className="btn btn-primary" onClick={continuarAPago}>
+              Continuar <span className="btn-arrow">→</span>
+            </button>
           </div>
         )}
 
@@ -691,12 +773,11 @@ const CAMPOS: Array<{
   /** Recoger en tienda no necesita dirección: este campo no se muestra en ese modo. */
   soloDomicilio?: boolean;
 }> = [
-  { field: 'nombre', label: 'Nombre', type: 'text', placeholder: 'Tu nombre', autoComplete: 'given-name' },
-  { field: 'apellido', label: 'Apellido', type: 'text', placeholder: 'Tu apellido', autoComplete: 'family-name' },
-  { field: 'email', label: 'Correo electrónico', type: 'email', placeholder: 'tu@email.com', full: true, inputMode: 'email', autoComplete: 'email' },
-  { field: 'telefono', label: 'Teléfono / WhatsApp', type: 'tel', placeholder: '300 000 0000', inputMode: 'tel', autoComplete: 'tel' },
+  { field: 'nombreCompleto', label: 'Nombre completo', type: 'text', placeholder: 'Nombre y apellido', full: true, autoComplete: 'name' },
+  { field: 'telefono', label: 'Celular / WhatsApp', type: 'tel', placeholder: '300 000 0000', inputMode: 'tel', autoComplete: 'tel' },
   // Algunas transportadoras (TCC, confirmado) rechazan la guía sin esto.
   { field: 'documento', label: 'Cédula o NIT', type: 'text', placeholder: '1234567890', inputMode: 'numeric', autoComplete: 'off' },
+  { field: 'email', label: 'Correo electrónico', type: 'email', placeholder: 'tu@email.com', full: true, inputMode: 'email', autoComplete: 'email' },
   { field: 'departamento', label: 'Departamento', type: 'text', placeholder: 'Cundinamarca', autoComplete: 'address-level1', soloDomicilio: true },
   { field: 'ciudad', label: 'Ciudad', type: 'text', placeholder: 'Bogotá', autoComplete: 'address-level2', soloDomicilio: true },
   { field: 'direccion', label: 'Dirección (con barrio)', type: 'text', placeholder: 'Calle 123 # 45-67, barrio El Poblado', full: true, autoComplete: 'street-address', soloDomicilio: true },
@@ -726,8 +807,8 @@ function OrderSummary({
       <div style={{ marginBottom: 20 }}>
         {items.map((item) => (
           <div key={item.variantKey} style={{ display: 'flex', gap: 12, marginBottom: 14, alignItems: 'center' }}>
-            <div style={{ width: 48, height: 48, background: 'var(--bg-elev-2)', borderRadius: 8, display: 'grid', placeItems: 'center', flexShrink: 0 }}>
-              <ProductShape product={item.product} activeColorHex={item.color.hex} />
+            <div style={{ width: 48, height: 48, background: 'var(--bg-elev-2)', borderRadius: 8, display: 'grid', placeItems: 'center', flexShrink: 0, position: 'relative', overflow: 'hidden' }}>
+              <FotoCarrito product={item.product} color={item.color.hex} />
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
               <div style={{ fontSize: 13, fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.product.name}</div>

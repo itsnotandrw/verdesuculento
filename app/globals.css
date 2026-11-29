@@ -933,7 +933,7 @@ input, select, textarea { cursor: text; }
   [data-product-grid] { grid-template-columns: repeat(2, 1fr) !important; }
   [data-density-toggle] { display: none !important; }
 }
-@media (max-width: 480px) { [data-product-grid] { grid-template-columns: 1fr !important; } }
+/* En celular van de a dos (ver «Tarjetas compactas» al final). */
 
 /* =============================================
    SPEC TABLE (ficha técnica agronómica)
@@ -2176,7 +2176,7 @@ html { transition: background 0.6s var(--ease-out), color 0.45s; }
   border-radius: 8px;
   padding: 12px 16px;
   color: var(--fg);
-  font-size: 15px; /* 16px o mas evita el zoom automatico de Safari en iOS */
+  font-size: 16px; /* menos de 16px hace que Safari en iPhone acerque la pantalla al tocar el campo */
   font-family: inherit;
   outline: none;
   transition: border-color 0.2s;
@@ -2747,7 +2747,8 @@ a.pml-cupon:hover { background: color-mix(in oklab, var(--accent) 12%, transpare
 .logo-breb { font-weight: 700; font-size: 14px; letter-spacing: -0.01em; color: #0a2540; }
 .logo-efectivo { color: #1f6b3a; }
 .option-card .logo-fila { margin-left: auto; justify-content: flex-end; flex-wrap: nowrap; }
-@media (max-width: 560px) { .option-card .logo-fila { max-width: 100%; margin-left: 0; } .logo-chip-cuadrado { width: 46px; height: 46px; } }
+/* En celular los logos de pago bajan a su propia línea: al lado dejaban el texto en una columna de una palabra. */
+@media (max-width: 560px) { .option-card:has(.logo-fila) { flex-wrap: wrap; } .option-card .logo-fila { flex-basis: 100%; justify-content: flex-start; margin-left: 0; padding-left: 27px; } .logo-chip-cuadrado { width: 46px; height: 46px; } }
 
 .product-agotado{position:absolute;bottom:10px;left:10px;z-index:3;background:#1f1f1f;color:#fff;font-size:11px;letter-spacing:.08em;text-transform:uppercase;padding:5px 10px;border-radius:999px}
 
@@ -2772,3 +2773,120 @@ a.pml-cupon:hover { background: color-mix(in oklab, var(--accent) 12%, transpare
   /* El botón flotante de WhatsApp vuelve cuando se cierra el aviso. */
   body:has(.aviso-cookies) .fa-wa { display: none; }
 }
+
+/* ===== Vitrina: portada y categorías (en celular los productos se ven al entrar) ===== */
+@media (min-width: 761px) { .solo-celular { display: none !important; } }
+@media (max-width: 760px) { .solo-pc { display: none !important; } }
+
+.hero-inicio { height: 100vh; min-height: 720px; }
+.pag-categoria { padding-top: 120px; }
+.cat-miga { margin-bottom: 40px; }
+.cat-cabecera { margin-bottom: 64px; }
+.cat-cabecera .eyebrow { margin-bottom: 16px; }
+.cat-otras { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 56px; padding-bottom: 32px; border-bottom: 1px solid var(--border); }
+.cat-clima { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 28px; }
+
+@media (max-width: 760px) {
+  .fila-deslizable { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; margin-inline: -16px; padding: 2px 16px; }
+  .fila-deslizable::-webkit-scrollbar { display: none; }
+  .fila-deslizable > * { flex: none; white-space: nowrap; }
+
+  .hero-inicio { height: auto; min-height: 0; padding: 82px 0 18px; }
+  .hero-inicio .eyebrow { display: none; }
+  .hero-inicio .hero-heading { font-size: clamp(34px, 11vw, 46px) !important; margin-bottom: 8px !important; }
+  .hero-resumen { font-size: 13px; color: var(--fg-dim); margin: 0 auto 12px; }
+  .hero-inicio .btn { padding-block: 11px; }
+  .cat-rapidas { display: flex; gap: 8px; margin-inline: 0; padding-block: 10px 0; }
+
+  .sec-destacados { scroll-margin-top: 70px; }
+  .destacados-titulo { margin-bottom: 10px !important; }
+  .destacados-titulo .eyebrow { display: none; }
+  .destacados-titulo h2 { font-size: 28px !important; }
+  .feat-grid { gap: 10px !important; }
+  .feat-grid > * { flex: 0 0 46%; }
+
+  .pag-categoria { padding-top: 80px; }
+  .cat-miga { margin-bottom: 8px; }
+  .cat-cabecera { margin-bottom: 12px; }
+  .cat-cabecera .eyebrow { margin-bottom: 2px; font-size: 10px; }
+  .cat-cabecera h1 { font-size: 34px !important; line-height: 1.1; }
+  .cat-otras { margin-bottom: 10px; padding-bottom: 2px; border-bottom: 0; }
+  .cat-clima { margin-bottom: 12px; }
+}
+
+/* Tarjetas compactas para ir de a dos en celular. */
+@media (max-width: 760px) {
+  [data-product-grid] { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 10px !important; }
+  :is(.feat-grid, [data-product-grid]) .product-card-media { aspect-ratio: 1 / 1; }
+  :is(.feat-grid, [data-product-grid]) :is(.product-card-tag, .product-card-swatches, .product-card-quickview) { display: none; }
+  :is(.feat-grid, [data-product-grid]) .product-card-actions { justify-content: flex-end; left: 8px; right: 8px; bottom: 8px; }
+  :is(.feat-grid, [data-product-grid]) .product-card-info { padding: 10px 10px 12px; gap: 6px; }
+  /* El precio va justo debajo del nombre: es lo que se busca primero. */
+  :is(.feat-grid, [data-product-grid]) .product-card-info > div:first-child { display: contents; }
+  :is(.feat-grid, [data-product-grid]) .product-card-info > div:first-child > * { order: 2; margin-top: 0 !important; }
+  :is(.feat-grid, [data-product-grid]) .product-card-info > div:first-child > a { order: 0; }
+  :is(.feat-grid, [data-product-grid]) .product-card-price { order: 1; }
+  :is(.feat-grid, [data-product-grid]) .product-clima { align-self: flex-start; }
+  :is(.feat-grid, [data-product-grid]) .product-card-title { font-size: 13px; }
+  :is(.feat-grid, [data-product-grid]) .product-badge { top: 8px; left: 8px; font-size: 9px; padding: 4px 8px; }
+  :is(.feat-grid, [data-product-grid]) .pml-unit { font-size: 16px; }
+  :is(.feat-grid, [data-product-grid]) .pml-list { font-size: 11px; }
+  :is(.feat-grid, [data-product-grid]) .pml-row { gap: 5px; }
+  :is(.feat-grid, [data-product-grid]) .pml-off { font-size: 10px; padding: 2px 5px; }
+  :is(.feat-grid, [data-product-grid]) :is(.pml-cupon, .pml-etiqueta) { font-size: 10.5px; white-space: normal; }
+}
+
+/* Aviso de pedido sin pagar (carrito, checkout y carrito lateral). */
+.pedido-pendiente { display: grid; gap: 10px; padding: 14px 16px; margin-bottom: 24px; border-radius: 14px; border: 1px solid var(--accent); background: color-mix(in oklab, var(--accent) 9%, var(--bg-elev)); text-align: left; }
+.pedido-pendiente p { display: grid; gap: 3px; margin: 0; font-size: 14px; line-height: 1.45; }
+.pedido-pendiente p span { font-size: 12.5px; color: var(--fg-dim); }
+.pedido-pendiente div { display: flex; gap: 8px; flex-wrap: wrap; }
+
+/* Teléfonos bajitos: portada aún más corta para que el precio se vea al entrar. */
+@media (max-width: 760px) and (max-height: 700px) {
+  .hero-inicio { padding: 78px 0 12px; }
+  .hero-resumen { display: none; }
+  .hero-inicio .hero-heading { margin-bottom: 12px !important; }
+}
+
+/* ===== Formulario de compra y envío en la ficha ===== */
+.paso-titulo { margin-bottom: 14px; }
+.paso-datos { margin-top: 32px; }
+.opciones-envio { margin-top: 20px; }
+.ver-notas { grid-column: 1 / -1; justify-self: start; padding: 4px 0; font-size: 14px; color: var(--accent); text-decoration: underline; }
+.barra-continuar { position: fixed; left: 0; right: 0; bottom: calc(65px + max(10px, env(safe-area-inset-bottom))); z-index: 95; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 16px; background: var(--bg-elev); border-top: 1px solid var(--border-strong); box-shadow: 0 -8px 24px rgba(0,0,0,.1); }
+.barra-continuar div { display: grid; line-height: 1.2; }
+.barra-continuar div > span { font-size: 11px; color: var(--fg-dim); }
+.barra-continuar strong { font-family: var(--font-display); font-weight: 400; font-size: 24px; }
+.barra-continuar .btn { white-space: nowrap; }
+
+@media (max-width: 760px) {
+  /* Lado a lado solo si «Cundinamarca» cabe; en pantallas angostas van uno debajo del otro. */
+  .campos-destino { grid-template-columns: repeat(auto-fit, minmax(165px, 1fr)) !important; }
+  .campos-destino .checkout-input { padding-left: 12px; }
+  /* Encabezado corto: el primer campo y la barra de «Continuar» caben en la primera pantalla. */
+  .page-section.pag-checkout { padding-top: 82px !important; }
+  .pag-checkout .checkout-steps { margin-bottom: 18px; }
+  .pag-checkout .checkout-title { font-size: 28px; margin-bottom: 14px; }
+  .opciones-envio .option-card { padding: 10px 12px; gap: 10px; }
+  .opciones-envio .logo-chip-cuadrado { width: 40px; height: 40px; }
+  /* Lo flotante sube para no tapar la barra de «Continuar». */
+  body:has(.barra-continuar) .fa-wa { bottom: calc(150px + env(safe-area-inset-bottom)) !important; }
+  body:has(.barra-continuar) .aviso-cookies { bottom: calc(135px + max(10px, env(safe-area-inset-bottom))); }
+  body:has(.barra-continuar) .footer { margin-bottom: 150px; }
+  /* Mientras se escribe, la barra no le quita espacio al teclado. */
+  body:has(input.checkout-input:focus) .barra-continuar { display: none; }
+}
+
+.envio-estimado { min-height: 62px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 12px; font-size: 14px; }
+.envio-estimado:empty { border-color: transparent; }
+.envio-titulo { font-weight: 600; margin-bottom: 8px; }
+/* Uno debajo del otro si no caben los dos: «Departamento» salía cortado en celular. */
+.envio-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
+.envio-campos .checkout-input { padding-top: 9px; padding-bottom: 9px; padding-left: 10px; }
+.envio-linea { display: flex; justify-content: space-between; align-items: center; gap: 10px; min-height: 40px; line-height: 1.45; }
+.envio-linea small { display: block; font-size: 12px; color: var(--fg-dim); }
+.envio-linea button { flex-shrink: 0; font-size: 12.5px; color: var(--accent); text-decoration: underline; }
+
+/* iPhone: ningún campo por debajo de 16 px, para que Safari no acerque la pantalla al tocarlo. */
+@media (hover: none), (max-width: 800px) { .zone-input, #newsletter-email { font-size: 16px !important; } }

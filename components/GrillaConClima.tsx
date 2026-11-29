@@ -46,7 +46,7 @@ export default function GrillaConClima({ products }: { products: Product[] }) {
   return (
     <>
       {hayClima && (
-        <div role="group" aria-label="Filtrar por clima" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 28 }}>
+        <div role="group" aria-label="Filtrar por clima" className="fila-deslizable cat-clima">
           {opciones.filter((o) => o.id === 'todos' || o.n > 0).map((o) => (
             <button key={o.id} type="button" className="chip" data-active={filtro === o.id ? 'true' : 'false'} aria-pressed={filtro === o.id} onClick={() => setFiltro(o.id)}>
               {o.label} <span style={{ opacity: 0.6, marginLeft: 4 }}>{o.n}</span>
@@ -55,8 +55,8 @@ export default function GrillaConClima({ products }: { products: Product[] }) {
         </div>
       )}
       <div data-product-grid style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(260px, 1fr))', gap: 20 }}>
-        {visibles.map((p) => (
-          <ProductCard key={p.id} product={p} />
+        {visibles.map((p, i) => (
+          <ProductCard key={p.id} product={p} eager={i < 2} sizes="(max-width: 900px) 47vw, 25vw" />
         ))}
       </div>
       {visibles.length === 0 && <p style={{ color: 'var(--fg-dim)', marginTop: 24 }}>No hay plantas de esta categoría con ese clima todavía.</p>}

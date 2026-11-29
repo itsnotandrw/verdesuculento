@@ -12,6 +12,8 @@ import ProductCard from '@/components/ProductCard';
 import StarRating from '@/components/StarRating';
 import ProductReviews from '@/components/ProductReviews';
 import ProductFAQ from '@/components/ProductFAQ';
+import EnvioEstimado from '@/components/EnvioEstimado';
+import { preguntasVisibles } from '@/lib/textos-publicos';
 import SellerTrust from '@/components/SellerTrust';
 import SellerReputation from '@/components/SellerReputation';
 import SoldCount from '@/components/SoldCount';
@@ -53,6 +55,7 @@ export default function ProductContent({ product, related, crossSell }: Props) {
   const category = CATEGORIES.find((c) => c.id === product.category);
   const specs = product.specs;
   const social = SOCIAL_PROOF[product.id];
+  const preguntas = preguntasVisibles(social?.qna);
 
   useEffect(() => {
     const observer = new IntersectionObserver(
@@ -274,6 +277,8 @@ export default function ProductContent({ product, related, crossSell }: Props) {
                 </>)}
               </div>
 
+              {!agotado && <EnvioEstimado productId={product.id} color={activeColor.name} size={activeSize} qty={qty} />}
+
               {/* Entrega el mismo día (mensajería local) */}
               {(product.altitud || climasDe(product).length > 0) && <AptitudZona altitud={product.altitud} climas={climasDe(product)} />}
 
@@ -356,21 +361,21 @@ export default function ProductContent({ product, related, crossSell }: Props) {
                 Opiniones{social.reviewCount ? ` (${social.reviewCount})` : ''}
               </button>
             )}
-            {social && social.qna.length > 0 && (
+            {preguntas.length > 0 && (
               <button
                 role="tab"
                 aria-selected={activeTab === 'preguntas'}
                 className={`pdp-tab ${activeTab === 'preguntas' ? 'active' : ''}`}
                 onClick={() => setActiveTab('preguntas')}
               >
-                Preguntas ({social.qna.length})
+                Preguntas ({preguntas.length})
               </button>
             )}
           </div>
           <div className="pdp-tab-panel">
             {activeTab === 'reputacion' && <SellerReputation seller={SELLER_STATS} />}
             {activeTab === 'opiniones' && social && <ProductReviews data={social} />}
-            {activeTab === 'preguntas' && social && <ProductFAQ items={social.qna} />}
+            {activeTab === 'preguntas' && <ProductFAQ items={preguntas} />}
           </div>
         </section>
 

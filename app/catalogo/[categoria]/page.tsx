@@ -33,24 +33,25 @@ export default async function CategoryPage({ params }: Props) {
   const products = await getProductsByCategory(params.categoria);
 
   return (
-    <div className="page-section" style={{ paddingTop: 120 }}>
+    <div className="page-section pag-categoria">
       <div className="container">
-        <nav style={{ marginBottom: 40, display: 'flex', gap: 8, alignItems: 'center' }}>
+        <nav className="cat-miga" style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <BotonCatalogo style={{ color: 'var(--fg-dim)', fontSize: 13, fontFamily: 'var(--font-mono)' }}>Catálogo</BotonCatalogo>
           <span style={{ color: 'var(--fg-mute)' }}>/</span>
           <span style={{ fontSize: 13, fontFamily: 'var(--font-mono)' }}>{cat.name}</span>
         </nav>
 
-        <div style={{ marginBottom: 64 }}>
-          <div className="eyebrow" style={{ marginBottom: 16 }}>{products.length} PRODUCTOS</div>
+        <div className="cat-cabecera">
+          <div className="eyebrow">{products.length} PRODUCTOS</div>
           <h1 className="display" style={{ fontSize: 'clamp(56px, 8vw, 120px)' }}>
             {cat.name}<em style={{ color: 'var(--accent)' }}>.</em>
           </h1>
-          <p style={{ color: 'var(--fg-dim)', maxWidth: 480, marginTop: 20, fontSize: 17, lineHeight: 1.6 }}>{cat.blurb}</p>
+          <p className="solo-pc" style={{ color: 'var(--fg-dim)', maxWidth: 480, marginTop: 20, fontSize: 17, lineHeight: 1.6 }}>{cat.blurb}</p>
         </div>
 
         {/* Other categories */}
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 56, paddingBottom: 32, borderBottom: '1px solid var(--border)' }}>
+        <div className="fila-deslizable cat-otras">
+          <span className="chip active solo-celular" aria-current="page">{cat.name}</span>
           {CATEGORIES.filter((c) => c.id !== params.categoria).map((c) => (
             <Link key={c.id} href={`/catalogo/${c.id}`} className="chip">{c.name}</Link>
           ))}
