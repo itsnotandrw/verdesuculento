@@ -12,7 +12,11 @@ import { almacenamiento, orders } from '@/lib/orders/store';
 import { getPromoConfig } from '@/lib/promotions-store';
 import { estadoDe } from '@/lib/promotions';
 import { mlConfigurado } from '@/lib/ml-sync';
-import { redisConfigurado, redisDisponible } from '@/lib/redis';
+import { redis, redisConfigurado, redisDisponible } from '@/lib/redis';
+import { analizarTienda } from '@/lib/salud';
+import { listarAgotados } from '@/lib/inventario';
+import { leerTrafico } from '@/lib/trafico';
+import SaludTienda from '@/components/admin/SaludTienda';
 
 export const metadata: Metadata = { title: 'Resumen · Dashboard', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -21,6 +25,13 @@ const DIA_MS = 86400000;
 const corto = (d: Date) => d.toLocaleDateString('es-CO', { weekday: 'short' }).replace('.', '');
 const fechaCorta = (iso?: string) => (iso ? new Date(iso).toLocaleDateString('es-CO', { day: 'numeric', month: 'short' }) : '');
 
+/** Errores del servidor de las últimas 24 horas (los anota instrumentation-node.ts). */
+async function erroresRecientes(): Promise<number> {
+  if (!redis) return 0;
+  const desde = Date.now() - DIA_MS;
+  return (await redis.lrange('verde:errores', 0, 199)).filter((f) => { try { return new Date(JSON.parse(f).t).getTime() > desde; } catch { return false; } }).length;
+}
+
 export default async function AdminResumenPage() {
   const [todos, productos, promos, redisOk] = await Promise.all([
     orders.list({ limite: 500 }),
@@ -28,6 +39,12 @@ export default async function AdminResumenPage() {
     getPromoConfig(),
     redisDisponible(),
   ]);
+  const [agotados, trafico, errores] = await Promise.all([
+    listarAgotados().catch(() => [] as string[]),
+    leerTrafico(8).catch(() => []),
+    erroresRecientes().catch(() => 0),
+  ]);
+  const avisos = analizarTienda({ pedidos: todos, productos, promos, agotados, trafico, errores });
   const lista = todos.filter((o) => !o.esPrueba);
   const ahora = new Date();
   const hoy0 = new Date(ahora.getFullYear(), ahora.getMonth(), ahora.getDate());
@@ -72,6 +89,8 @@ export default async function AdminResumenPage() {
         </div>
         <Link href="/admin/promociones?crear=1" className="adm-btn"><Percent size={16} />Crear promoción</Link>
       </div>
+
+      <SaludTienda avisos={avisos} />
 
       {campActivas.length === 0 && (
         <Link href="/admin/promociones?crear=1" className="adm-card" style={{ display: 'flex', alignItems: 'center', gap: 18, padding: '18px 22px', marginBottom: 16, background: 'var(--a-head)', color: '#fdfbf3', border: 0 }}>

@@ -403,3 +403,9 @@
 
 /* Menú de acciones de las tablas: flotante (no se corta dentro del scroll de la tabla) */
 .adm-menu.adm-menu-fixed { position: fixed; left: auto; z-index: 300; }
+
+/* Salud de la tienda */
+.adm-salud-fila { display: grid; grid-template-columns: 118px minmax(0, 1fr) auto; gap: 14px; align-items: center; padding: 12px 0; border-top: 1px solid var(--a-line); }
+.adm-salud-fila > .adm-badge { justify-self: start; }
+.adm-salud-fila p { margin: 3px 0 0; }
+@media (max-width: 700px) { .adm-salud-fila { grid-template-columns: minmax(0, 1fr); gap: 8px; } .adm-salud-fila > .adm-btn { justify-self: start; } }
