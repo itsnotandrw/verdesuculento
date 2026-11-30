@@ -11,6 +11,8 @@
 
 import { env } from '@/lib/env';
 import { baseUrl } from '@/lib/seo';
+import { getPromoConfig } from '@/lib/promotions-store';
+import { vigente } from '@/lib/promotions';
 import type { Order } from './types';
 
 const cop = (n: number) => `$${Math.round(n).toLocaleString('es-CO')}`;
@@ -65,16 +67,32 @@ export async function correoPedidoRecibido(o: Order): Promise<void> {
   await enviarCorreo(o.customer.email, `Pedido recibido · ticket ${o.reference}`, html, texto);
 }
 
+/** El mejor cupón de recompra vigente (si el vivero creó uno en Promociones), para la próxima compra. */
+async function cuponRecompra() {
+  try {
+    return (await getPromoConfig()).coupons
+      .filter((c) => c.kind === 'recompra' && vigente(c) && (c.usageLimit == null || (c.used ?? 0) < c.usageLimit))
+      .sort((a, b) => b.pct - a.pct)[0];
+  } catch {
+    return undefined; // el comprobante sale igual
+  }
+}
+
 export async function correoComprobante(o: Order): Promise<void> {
   const fecha = new Date(o.payment.approvedAt ?? Date.now()).toLocaleString('es-CO', { timeZone: 'America/Bogota', dateStyle: 'long', timeStyle: 'short' });
+  const c = await cuponRecompra();
+  const condiciones = c ? [c.minPurchase ? `compra mínima ${cop(c.minPurchase)}` : '', c.endsAt ? `hasta el ${new Date(c.endsAt).toLocaleDateString('es-CO', { timeZone: 'America/Bogota', day: 'numeric', month: 'long' })}` : ''].filter(Boolean).join(', ') : '';
+  const regalo = c
+    ? `<div style="border:2px dashed #0b4f2c;border-radius:10px;padding:14px 18px;margin:18px 0"><div style="font-size:14px">Para tu próxima compra en la página: <b>${c.pct}% de descuento</b> con el código</div><div style="font-size:22px;font-weight:700;letter-spacing:.08em;color:#0b4f2c">${esc(c.code)}</div><div style="font-size:12px;color:#5f6368">Usa este mismo correo${condiciones ? `; ${esc(condiciones)}` : ''}. <a href="${baseUrl()}" style="color:#0b4f2c">Ir a la tienda</a></div></div>`
+    : '';
   const html = marco('Comprobante de pago',
     `<p>Hola ${esc(o.customer.nombre)}, confirmamos tu pago. Estamos preparando tu pedido.</p>${ticketHtml(o)}
      <table style="font-size:14px;margin-bottom:8px"><tr><td style="color:#5f6368;padding-right:14px">Fecha</td><td>${esc(fecha)}</td></tr>
      <tr><td style="color:#5f6368;padding-right:14px">Método</td><td>${esc(o.payment.method)}</td></tr>
      <tr><td style="color:#5f6368;padding-right:14px">Referencia de pago</td><td>${esc(o.payment.reference)}</td></tr>
      <tr><td style="color:#5f6368;padding-right:14px">Entrega</td><td>${esc(o.selectedQuote.etaLabel)}</td></tr></table>
-     ${resumen(o)}${botonHtml(o, 'Ver el estado de mi pedido')}`);
-  const texto = `Comprobante de pago. Ticket ${o.reference}. Pagado: ${cop(o.total)} el ${fecha}. Ref. de pago: ${o.payment.reference}. Estado: ${enlace(o)}`;
+     ${resumen(o)}${botonHtml(o, 'Ver el estado de mi pedido')}${regalo}`);
+  const texto = `Comprobante de pago. Ticket ${o.reference}. Pagado: ${cop(o.total)} el ${fecha}. Ref. de pago: ${o.payment.reference}. Estado: ${enlace(o)}${c ? `\nPara tu próxima compra: ${c.pct}% con el código ${c.code} en ${baseUrl()}` : ''}`;
   await enviarCorreo(o.customer.email, `Comprobante de pago · ticket ${o.reference}`, html, texto);
 }
 

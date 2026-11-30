@@ -13,6 +13,7 @@ import StarRating from '@/components/StarRating';
 import ProductReviews from '@/components/ProductReviews';
 import ProductFAQ from '@/components/ProductFAQ';
 import EnvioEstimado from '@/components/EnvioEstimado';
+import ConfianzaCompra from '@/components/ConfianzaCompra';
 import { preguntasVisibles } from '@/lib/textos-publicos';
 import SellerTrust from '@/components/SellerTrust';
 import SellerReputation from '@/components/SellerReputation';
@@ -276,6 +277,9 @@ export default function ProductContent({ product, related, crossSell }: Props) {
                 </button>
                 </>)}
               </div>
+
+              {/* La reputación ya sale más abajo en esta ficha. */}
+              <ConfianzaCompra conReputacion={false} />
 
               {!agotado && <EnvioEstimado productId={product.id} color={activeColor.name} size={activeSize} qty={qty} />}
 

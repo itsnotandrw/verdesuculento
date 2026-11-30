@@ -18,6 +18,8 @@ import AvisoRecaptcha from '@/components/AvisoRecaptcha';
 import BotonCatalogo from '@/components/BotonCatalogo';
 import { anotarPedidoPorMedir, conversionAds } from '@/lib/google-ads';
 import AvisoPedidoPendiente from '@/components/AvisoPedidoPendiente';
+import ConfianzaCompra from '@/components/ConfianzaCompra';
+import { CLAVE_ENLACE, VIGENCIA_ENLACE_MS } from '@/lib/enlace-compra';
 import { guardarDestino, leerDestino } from '@/lib/destino';
 
 const STEPS = ['Envío', 'Pago'];
@@ -90,6 +92,11 @@ function partirNombre(completo: string) {
   const partes = completo.trim().split(/\s+/);
   const corte = partes.length >= 4 ? 2 : 1;
   return { nombre: partes.slice(0, corte).join(' ').slice(0, 60), apellido: partes.slice(corte).join(' ').slice(0, 60) };
+}
+
+/** ¿Se abrió hace poco un enlace de compra del vivero? */
+function vinoPorEnlace() {
+  try { return Date.now() - Number(localStorage.getItem(CLAVE_ENLACE) ?? 0) < VIGENCIA_ENLACE_MS; } catch { return false; }
 }
 
 export default function CheckoutPage() {
@@ -375,6 +382,7 @@ export default function CheckoutPage() {
         body: JSON.stringify({
           recaptchaToken,
           autorizaDatos: true,
+          porEnlace: vinoPorEnlace(),
           ...datosEnvio,
           ...partirNombre(nombreCompleto),
           ...direccionFinal,
@@ -396,6 +404,7 @@ export default function CheckoutPage() {
       // El carrito solo se vacía si el pedido ya quedó confirmado (contra entrega). Si falta pagar, se conserva y
       // se anota el pedido: quien se devuelve sin pagar lo retoma, y se descuenta cuando el pago se aprueba.
       anotarPedidoPorMedir(datos.order.reference);
+      try { localStorage.removeItem(CLAVE_ENLACE); } catch { /* sin almacenamiento */ }
       if (datos.order.paymentStatus === 'approved') {
         clear();
       } else {
@@ -853,6 +862,8 @@ function OrderSummary({
           <span className="display" style={{ fontSize: 28 }}>{formatCOP(total)}</span>
         </div>
       </div>
+
+      <ConfianzaCompra />
     </aside>
   );
 }

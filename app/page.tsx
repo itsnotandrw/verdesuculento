@@ -13,7 +13,7 @@ import BlurText from '@/components/BlurText';
 import ShopTheLook from '@/components/ShopTheLook';
 import PromoHero from '@/components/PromoHero';
 import { getPromoConfig } from '@/lib/promotions-store';
-import { vigente } from '@/lib/promotions';
+import { esCuponPublico, vigente } from '@/lib/promotions';
 import WhyBuySection from '@/components/WhyBuySection';
 import { DESTACADOS_IDS } from '@/data/destacados';
 import ReviewsGallery, { type ReviewItem } from '@/components/ReviewsGallery';
@@ -46,7 +46,7 @@ export default async function HomePage() {
     .filter((p) => idsLooks.has(p.id))
     .map((p) => ({ id: p.id, name: p.name, price: p.price, category: p.category, images: p.images.slice(0, 1) }));
   const promotions = config.promotions.filter((p) => vigente(p));
-  const promoCoupons = promotions.length > 0 ? config.coupons.filter((c) => vigente(c)) : [];
+  const promoCoupons = promotions.length > 0 ? config.coupons.filter((c) => vigente(c) && esCuponPublico(c)) : [];
   // Destacados: uno por categoría (el más vendido). Ver data/destacados.ts.
   const featured = DESTACADOS_IDS.map((id) => products.find((p) => p.id === id)).filter((p): p is Product => Boolean(p));
 

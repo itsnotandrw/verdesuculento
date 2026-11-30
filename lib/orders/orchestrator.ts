@@ -150,7 +150,16 @@ export async function crearPedido(
     const correoCliente = input.customer.email.trim().toLowerCase();
     const previos = await orders.list({ limite: 500 });
     const yaCompro = (o: Order) => ['approved', 'in_review', 'refunded'].includes(o.payment.status);
-    if (previos.some((o) => !o.esPrueba && o.customer.email.trim().toLowerCase() === correoCliente && yaCompro(o))) {
+    const compras = previos.filter((o) => !o.esPrueba && o.customer.email.trim().toLowerCase() === correoCliente && yaCompro(o));
+    if (resultado.coupon.kind === 'recompra') {
+      const desde = new Date(Date.now() - 120 * 86400_000).toISOString();
+      if (!compras.some((o) => o.createdAt >= desde)) {
+        throw new OrderError('Este cupón es para quienes ya compraron en la tienda (usa el mismo correo). Quítalo para continuar.', 'cupon_invalido');
+      }
+      if (compras.some((o) => o.coupon?.id === resultado.coupon.id)) {
+        throw new OrderError('Ya usaste este cupón. Quítalo para continuar.', 'cupon_invalido');
+      }
+    } else if (compras.length > 0) {
       throw new OrderError('Los cupones son solo para la primera compra. Quita el cupón para continuar.', 'cupon_invalido');
     }
     couponDiscount = resultado.descuento;

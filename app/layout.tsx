@@ -14,6 +14,7 @@ import { env } from '@/lib/env';
 import { CategoryCountsProvider } from '@/context/CategoryCountsContext';
 import { getAllProducts } from '@/lib/catalog/store';
 import { getActiveCoupons, getOfertas } from '@/lib/promotions-store';
+import { esCuponPublico } from '@/lib/promotions';
 import { OffersProvider } from '@/context/OffersContext';
 import Footer from '@/components/Footer';
 import MiniCart from '@/components/MiniCart';
@@ -82,7 +83,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const counts: Record<string, number> = {};
   for (const p of visibles) counts[p.category] = (counts[p.category] ?? 0) + 1;
   const campanas = await campanasVigentes().catch(() => []);
-  const cupones = (await getActiveCoupons().catch(() => [])).map((c) => ({ pct: c.pct, slug: c.slug || c.code.toLowerCase(), scope: c.scope, minPurchase: c.minPurchase, maxDiscount: c.maxDiscount, target: c.target }));
+  const cupones = (await getActiveCoupons().catch(() => [])).filter(esCuponPublico).map((c) => ({ pct: c.pct, slug: c.slug || c.code.toLowerCase(), scope: c.scope, minPurchase: c.minPurchase, maxDiscount: c.maxDiscount, target: c.target }));
   const ofertas = (await getOfertas().catch(() => [])).map((o) => ({ slug: o.slug, label: o.title, pct: o.pct, kind: o.kind }));
 
   return (

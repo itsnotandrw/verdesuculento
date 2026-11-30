@@ -11,6 +11,7 @@ import { getAllProducts } from '@/lib/catalog/store';
 import { orders } from '@/lib/orders/store';
 import { fechaBogota, leerTrafico, sumarPorPrefijo } from '@/lib/trafico';
 import { BOTONES_WA, PAGINAS_WA } from '@/lib/whatsapp';
+import { PREGUNTAS } from '@/data/ayuda';
 
 export const metadata: Metadata = { title: 'Métricas · Dashboard', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -64,6 +65,12 @@ export default async function MetricasPage() {
     { t: 'Pagaron', n: rango.length },
   ];
   const maxE = Math.max(1, ...embudo.map((e) => e.n));
+  // ---- ayuda y enlaces de compra
+  const ayudas = trafico.reduce((a, d) => a + (d.campos['ev:ayuda'] ?? 0), 0);
+  const preguntasVistas = sumarPorPrefijo(trafico, 'ayq:').map((f) => ({ nombre: PREGUNTAS.find((p) => p.id === f.nombre)?.pregunta ?? f.nombre, n: f.n }));
+  const waPanel = trafico.reduce((a, d) => a + (d.campos['wab:panel'] ?? 0), 0);
+  const enlacesAbiertos = rutas.find((r) => r.nombre === '/compra')?.n ?? 0;
+  const porEnlace = rango.filter((o) => o.timeline.some((e) => e.type === 'origen_enlace')).length;
   // ---- clics a WhatsApp
   const clicsWa = trafico.reduce((a, d) => a + (d.campos['ev:whatsapp'] ?? 0), 0);
   const waHoy = hoyT?.campos['ev:whatsapp'] ?? 0;
@@ -172,6 +179,18 @@ export default async function MetricasPage() {
         </section>
       </div>
       <p className="adm-hint" style={{ marginBottom: 16 }}>Son clics, no conversaciones ni personas: alguien puede abrir el chat y no escribir. {primerWa ? `Primer clic registrado: ${primerWa}.` : 'Aún no hay clics registrados; el conteo empieza desde que se publicó esta función.'}</p>
+
+      <h2 className="adm-h2" style={{ marginBottom: 10 }}>Ayuda y enlaces de compra · últimos 30 días</h2>
+      <div className="adm-kpis" style={{ marginBottom: 16 }}>
+        <div className="adm-kpi"><small>Abrieron la ayuda</small><b>{ayudas.toLocaleString('es-CO')}</b></div>
+        <div className="adm-kpi"><small>Pasaron de la ayuda a WhatsApp</small><b>{waPanel.toLocaleString('es-CO')}</b></div>
+        <div className="adm-kpi"><small>Enlaces de compra abiertos</small><b>{enlacesAbiertos.toLocaleString('es-CO')}</b></div>
+        <div className="adm-kpi"><small>Vendidos por enlace</small><b>{porEnlace}</b></div>
+      </div>
+      <section className="adm-card pad" style={{ marginBottom: 16 }}>
+        <h2 className="adm-h2" style={{ marginBottom: 12 }}>Preguntas más abiertas</h2>
+        {filasTop(preguntasVistas)}
+      </section>
 
       <h2 className="adm-h2" style={{ marginBottom: 10 }}>Ventas · últimos 30 días</h2>
       <div className="adm-kpis" style={{ marginBottom: 16 }}>

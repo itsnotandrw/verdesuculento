@@ -12,8 +12,8 @@ function enviar(cuerpo: Record<string, unknown>) {
   } catch { /* medir nunca rompe nada */ }
 }
 
-/** Registra un evento de la tienda: «carrito» al añadir un producto, «whatsapp» al abrir el chat. */
-export function trackEvento(evento: 'carrito' | 'whatsapp', detalle?: { pagina?: string; boton?: string; producto?: string }) {
+/** Registra un evento: «carrito» al añadir, «whatsapp» al abrir el chat, «ayuda» al abrir el panel o una pregunta. */
+export function trackEvento(evento: 'carrito' | 'whatsapp' | 'ayuda', detalle?: { pagina?: string; boton?: string; producto?: string; pregunta?: string }) {
   enviar({ ...detalle, tipo: 'evento', evento });
 }
 

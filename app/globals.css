@@ -2890,3 +2890,19 @@ a.pml-cupon:hover { background: color-mix(in oklab, var(--accent) 12%, transpare
 
 /* iPhone: ningún campo por debajo de 16 px, para que Safari no acerque la pantalla al tocarlo. */
 @media (hover: none), (max-width: 800px) { .zone-input, #newsletter-email { font-size: 16px !important; } }
+
+/* ===== Panel de ayuda y razones para confiar ===== */
+.ayuda-fondo { position: fixed; inset: 0; z-index: 154; }
+.panel-ayuda { position: fixed; right: 16px; bottom: 92px; z-index: 155; width: min(360px, calc(100vw - 24px)); max-height: min(70vh, 560px); overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 10px; padding: 14px 16px 16px; border-radius: 18px; background: var(--bg-elev); border: 1px solid var(--border-strong); box-shadow: 0 18px 48px rgba(0,0,0,.25); }
+.ayuda-cabeza { display: flex; justify-content: space-between; align-items: center; font-size: 16px; }
+.ayuda-cabeza button { font-size: 24px; line-height: 1; padding: 2px 8px; }
+.ayuda-lista > div { border-top: 1px solid var(--border); }
+.ayuda-lista p { font-size: 13.5px; line-height: 1.55; color: var(--fg-dim); padding: 0 0 12px; }
+.ayuda-pregunta { display: flex; justify-content: space-between; gap: 12px; width: 100%; padding: 11px 0; text-align: left; font-size: 14.5px; font-weight: 500; }
+.ayuda-seguir { justify-content: center; width: 100%; }
+.ayuda-whatsapp { text-align: center; font-size: 13.5px; text-decoration: underline; color: var(--fg-dim); padding: 4px; }
+@media (max-width: 800px) { .panel-ayuda { right: 12px; left: 12px; width: auto; bottom: calc(75px + max(10px, env(safe-area-inset-bottom))); max-height: 68vh; } }
+
+.confianza { display: grid; gap: 7px; margin: 14px 0; padding: 0; list-style: none; font-size: 12.5px; line-height: 1.4; color: var(--fg-dim); }
+.confianza li { display: flex; gap: 8px; align-items: flex-start; }
+.confianza svg { flex-shrink: 0; margin-top: 1px; color: var(--accent); }

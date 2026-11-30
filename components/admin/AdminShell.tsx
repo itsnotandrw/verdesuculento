@@ -6,7 +6,7 @@ import Image from 'next/image';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   BarChart3, Bell, ExternalLink, Home, LayoutTemplate, LogOut, Menu, Moon, MousePointerClick, Percent, Search,
-  Settings, ShoppingBag, Sun, Tags, Truck, X,
+  Settings, ShoppingBag, Sun, Tags, Truck, Link2, X,
 } from 'lucide-react';
 import type { ToastKind } from './toast';
 import { CONTACTO } from '@/data/contacto';
@@ -22,6 +22,7 @@ const NAV = [
   { href: '/admin/imagenes', label: 'Imágenes interactivas', icon: MousePointerClick },
   { href: '/admin/pedidos', label: 'Ventas', icon: ShoppingBag, badge: true },
   { href: '/admin/envios', label: 'Envíos', icon: Truck },
+  { href: '/admin/enlaces', label: 'Enlaces de compra', icon: Link2 },
   { href: '/admin/metricas', label: 'Métricas', icon: BarChart3 },
   { href: '/admin/cuenta', label: 'Preferencias', icon: Settings },
 ] as const;

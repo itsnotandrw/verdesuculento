@@ -69,6 +69,12 @@ export async function POST(request: Request) {
         .catch(() => undefined);
     }
 
+    if (body.porEnlace === true) {
+      await orders
+        .update(order.id, (o) => { registrar(o, { type: 'origen_enlace', actor: 'cliente', message: 'Llegó por un enlace de compra del vivero.' }); return o; })
+        .catch(() => undefined);
+    }
+
     return ok({ order: toPublicOrder(order), intent }, 201);
   } catch (error) {
     if (error instanceof ValidationError) return fail(error.message, 422);

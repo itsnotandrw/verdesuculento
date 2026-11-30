@@ -7,7 +7,7 @@
  *
  * Por día (hora de Bogotá) se guarda un hash `verde:tr:<fecha>` con contadores:
  *   pv · páginas vistas · ses · visitas (sesiones nuevas) · ev:<evento> · p:<ruta> · r:<fuente> · d:<dispositivo>
- *   clics a WhatsApp además por wap:<página> · wab:<botón> · wapr:<producto>
+ *   clics a WhatsApp además por wap:<página> · wab:<botón> · wapr:<producto>; preguntas de la ayuda por ayq:<id>
  * y un HyperLogLog `verde:tru:<fecha>` con los visitantes únicos. Se conservan 400 días.
  */
 
@@ -15,6 +15,7 @@ import { createHash } from 'crypto';
 import { env } from '@/lib/env';
 import { redis } from '@/lib/redis';
 import { BOTONES_WA, PAGINAS_WA } from '@/lib/whatsapp';
+import { PREGUNTAS_IDS } from '@/data/ayuda';
 
 const DIAS_GUARDADOS = 400;
 const BOT = /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|lighthouse|pagespeed|monitor|uptime|curl|wget|python-requests|axios|go-http|postman/i;
@@ -23,7 +24,7 @@ export const fechaBogota = (d: Date = new Date()) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
 
 /** Rutas que se cuentan (lista cerrada: evita que rutas inventadas llenen la base). */
-const RUTA = /^\/(producto\/[A-Za-z0-9_-]{1,40}|catalogo(\/[a-z0-9-]{1,40})?|ofertas(\/[a-z0-9-]{1,60})?|diario(\/[a-z0-9-]{1,80})?|nosotros|asesoria|carrito|checkout|pedido|mis-pedidos|buscar|privacidad)?$/;
+const RUTA = /^\/(producto\/[A-Za-z0-9_-]{1,40}|catalogo(\/[a-z0-9-]{1,40})?|ofertas(\/[a-z0-9-]{1,60})?|diario(\/[a-z0-9-]{1,80})?|nosotros|asesoria|carrito|checkout|pedido|mis-pedidos|buscar|privacidad|compra)?$/;
 
 export function rutaValida(ruta: unknown): string | null {
   if (typeof ruta !== 'string') return null;
@@ -69,14 +70,14 @@ export interface Medicion {
   ruta?: string | null;
   evento?: string;
   /** Solo para «whatsapp»: de dónde salió el clic. */
-  detalle?: { pagina?: unknown; boton?: unknown; producto?: unknown };
+  detalle?: { pagina?: unknown; boton?: unknown; producto?: unknown; pregunta?: unknown };
   nueva?: boolean;
   fuente?: string;
   ua: string;
   ip: string;
 }
 
-const EVENTOS = new Set(['carrito', 'whatsapp']);
+const EVENTOS = new Set(['carrito', 'whatsapp', 'ayuda']);
 export const eventoValido = (e: unknown): e is string => typeof e === 'string' && EVENTOS.has(e);
 
 export async function registrar(m: Medicion): Promise<void> {
@@ -86,7 +87,9 @@ export async function registrar(m: Medicion): Promise<void> {
   const visitante = createHash('sha256').update(`${m.ip}|${m.ua}|${dia}|${env.authSecret}`).digest('hex').slice(0, 16);
   const p = redis.pipeline();
   if (m.tipo === 'evento' && m.evento) {
-    p.hincrby(clave, `ev:${m.evento}`, 1);
+    const pregunta = m.evento === 'ayuda' ? PREGUNTAS_IDS.find((id) => id === m.detalle?.pregunta) : undefined;
+    if (pregunta) p.hincrby(clave, `ayq:${pregunta}`, 1);
+    else p.hincrby(clave, `ev:${m.evento}`, 1);
     if (m.evento === 'whatsapp') {
       // Solo valores de listas cerradas (o un id de producto con formato válido).
       const { pagina, boton, producto } = m.detalle ?? {};

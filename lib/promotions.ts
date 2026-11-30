@@ -226,10 +226,13 @@ export interface Oferta {
   badge?: string;
 }
 
+/** Los cupones de recompra no se anuncian en la tienda: se entregan en el correo de quien ya compró. */
+export const esCuponPublico = (c: { kind?: CuponTipo }) => c.kind !== 'recompra';
+
 export function ofertasDe(config: Pick<PromoConfig, 'coupons' | 'campaigns'>, now = new Date()): Oferta[] {
   const out: Oferta[] = [];
   for (const c of config.coupons) {
-    if (!vigente(c, now)) continue;
+    if (!vigente(c, now) || !esCuponPublico(c)) continue;
     out.push({ slug: c.slug || slugify(c.code), kind: 'cupon', title: c.scope, pct: c.pct, code: c.code, minPurchase: c.minPurchase, maxDiscount: c.maxDiscount, startsAt: c.startsAt, endsAt: c.endsAt, scope: c.target ?? { type: 'todo', ids: [] } });
   }
   for (const c of config.campaigns) {

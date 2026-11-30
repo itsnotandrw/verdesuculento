@@ -39,7 +39,7 @@ export default function WhatsAppSeguimiento() {
       const pagina = paginaWa(ruta);
       trackEvento('whatsapp', {
         pagina,
-        boton: enlace.closest('.fa-wa') ? 'flotante' : enlace.closest('footer') ? 'pie' : 'contenido',
+        boton: enlace.closest('.panel-ayuda') ? 'panel' : enlace.closest('.fa-wa') ? 'flotante' : enlace.closest('footer') ? 'pie' : 'contenido',
         producto: pagina === 'producto' ? ruta.split('/')[2] : undefined,
       });
     };

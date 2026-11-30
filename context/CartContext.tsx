@@ -35,6 +35,8 @@ interface CartContextValue {
   updateQty: (variantKey: string, delta: number) => void;
   remove: (variantKey: string) => void;
   clear: () => void;
+  /** Pone en el carrito las cantidades de un enlace de compra (repetirlo no las duplica). */
+  cargar: (lineas: Array<{ product: Product; color: ProductColor; size: string; qty: number }>) => void;
   /** El carrito ya se leyó del navegador (antes de eso está vacío sin estarlo). */
   listo: boolean;
   /** Pedido creado en este navegador que sigue sin pagar. */
@@ -123,6 +125,14 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       return [...prev, { variantKey, product, color, size, qty: opts.qty ?? 1 }];
     });
     setOpen(true);
+  }, []);
+
+  const cargar = useCallback((lineas: Array<{ product: Product; color: ProductColor; size: string; qty: number }>) => {
+    setItems((prev) => {
+      const nuevas = lineas.map((l) => ({ ...l, variantKey: `${l.product.id}-${l.color.hex}-${l.size}` }));
+      const claves = new Set(nuevas.map((n) => n.variantKey));
+      return [...prev.filter((i) => !claves.has(i.variantKey)), ...nuevas];
+    });
   }, []);
 
   const updateQty = useCallback((variantKey: string, delta: number) => {
@@ -236,7 +246,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   const count = items.reduce((s, i) => s + i.qty, 0);
 
   return (
-    <CartContext.Provider value={{ items, count, subtotal, listSubtotal, linePrice, couponCode, setCouponCode, open, setOpen, shipping, setShipping, add, updateQty, remove, clear, listo: cargado, pendiente, anotarPendiente, ocultarPendiente, resolverPedido }}>
+    <CartContext.Provider value={{ items, count, subtotal, listSubtotal, linePrice, couponCode, setCouponCode, open, setOpen, shipping, setShipping, add, updateQty, remove, clear, cargar, listo: cargado, pendiente, anotarPendiente, ocultarPendiente, resolverPedido }}>
       {children}
     </CartContext.Provider>
   );

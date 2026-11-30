@@ -16,6 +16,7 @@ export type PaginaWa = keyof typeof PAGINAS_WA;
 
 export const BOTONES_WA = {
   flotante: 'Botón flotante',
+  panel: 'Panel de ayuda (después de ver respuestas)',
   pie: 'Pie de página',
   contenido: 'Botón dentro de la página',
 } as const;
