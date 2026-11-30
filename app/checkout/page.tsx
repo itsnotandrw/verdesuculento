@@ -597,7 +597,7 @@ export default function CheckoutPage() {
                 ) : (
                   <div style={{ display: 'grid', gap: 10 }}>
                     {quotes.map((q) => (
-                      <label key={q.id} className={`option-card ${quoteId === q.id ? 'active' : ''}`}>
+                      <label key={q.id} className={`option-card ${quoteId === q.id ? 'active' : ''}${q.costLabel ? ' sin-precio' : ''}`}>
                         <input
                           type="radio"
                           name="envio"
@@ -624,7 +624,7 @@ export default function CheckoutPage() {
                             <div style={{ fontSize: 12, color: 'var(--fg-dim)', marginTop: 6, lineHeight: 1.5 }}>{q.note}</div>
                           )}
                         </div>
-                        <div className="mono" style={{ fontSize: 14, flexShrink: 0, textAlign: 'right' }}>
+                        <div className="mono opcion-costo" style={{ fontSize: 14, flexShrink: 0, textAlign: 'right' }}>
                           {q.costLabel ? (
                             <span style={{ color: 'var(--accent)', fontSize: 12 }}>{q.costLabel}</span>
                           ) : q.cost === 0 ? (
