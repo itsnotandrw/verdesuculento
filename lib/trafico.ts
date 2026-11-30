@@ -7,12 +7,14 @@
  *
  * Por día (hora de Bogotá) se guarda un hash `verde:tr:<fecha>` con contadores:
  *   pv · páginas vistas · ses · visitas (sesiones nuevas) · ev:<evento> · p:<ruta> · r:<fuente> · d:<dispositivo>
+ *   clics a WhatsApp además por wap:<página> · wab:<botón> · wapr:<producto>
  * y un HyperLogLog `verde:tru:<fecha>` con los visitantes únicos. Se conservan 400 días.
  */
 
 import { createHash } from 'crypto';
 import { env } from '@/lib/env';
 import { redis } from '@/lib/redis';
+import { BOTONES_WA, PAGINAS_WA } from '@/lib/whatsapp';
 
 const DIAS_GUARDADOS = 400;
 const BOT = /bot|crawl|spider|slurp|facebookexternalhit|preview|headless|lighthouse|pagespeed|monitor|uptime|curl|wget|python-requests|axios|go-http|postman/i;
@@ -66,13 +68,15 @@ export interface Medicion {
   tipo: 'pv' | 'evento';
   ruta?: string | null;
   evento?: string;
+  /** Solo para «whatsapp»: de dónde salió el clic. */
+  detalle?: { pagina?: unknown; boton?: unknown; producto?: unknown };
   nueva?: boolean;
   fuente?: string;
   ua: string;
   ip: string;
 }
 
-const EVENTOS = new Set(['carrito']);
+const EVENTOS = new Set(['carrito', 'whatsapp']);
 export const eventoValido = (e: unknown): e is string => typeof e === 'string' && EVENTOS.has(e);
 
 export async function registrar(m: Medicion): Promise<void> {
@@ -83,6 +87,13 @@ export async function registrar(m: Medicion): Promise<void> {
   const p = redis.pipeline();
   if (m.tipo === 'evento' && m.evento) {
     p.hincrby(clave, `ev:${m.evento}`, 1);
+    if (m.evento === 'whatsapp') {
+      // Solo valores de listas cerradas (o un id de producto con formato válido).
+      const { pagina, boton, producto } = m.detalle ?? {};
+      if (typeof pagina === 'string' && Object.hasOwn(PAGINAS_WA, pagina)) p.hincrby(clave, `wap:${pagina}`, 1);
+      if (typeof boton === 'string' && Object.hasOwn(BOTONES_WA, boton)) p.hincrby(clave, `wab:${boton}`, 1);
+      if (typeof producto === 'string' && /^[A-Za-z0-9_-]{1,40}$/.test(producto)) p.hincrby(clave, `wapr:${producto}`, 1);
+    }
   } else if (m.ruta) {
     p.hincrby(clave, 'pv', 1);
     p.hincrby(clave, `p:${m.ruta}`, 1);

@@ -21,7 +21,7 @@ export async function POST(request: Request) {
     const b = JSON.parse(texto) as Record<string, unknown>;
 
     if (b.tipo === 'evento' && eventoValido(b.evento)) {
-      await registrar({ tipo: 'evento', evento: b.evento, ua, ip });
+      await registrar({ tipo: 'evento', evento: b.evento, detalle: { pagina: b.pagina, boton: b.boton, producto: b.producto }, ua, ip });
     } else if (b.tipo === 'pv') {
       const ruta = rutaValida(b.ruta);
       if (ruta) {

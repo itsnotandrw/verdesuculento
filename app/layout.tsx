@@ -8,6 +8,7 @@ import FloatingActions from '@/components/FloatingActions';
 import ChromeGate from '@/components/ChromeGate';
 import Trafico from '@/components/Trafico';
 import AvisoCookies from '@/components/AvisoCookies';
+import WhatsAppSeguimiento from '@/components/WhatsAppSeguimiento';
 import { negocioJsonLd } from '@/lib/seo';
 import { env } from '@/lib/env';
 import { CategoryCountsProvider } from '@/context/CategoryCountsContext';
@@ -111,6 +112,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             <MobileNav />
             <FloatingActions />
             <AvisoCookies />
+            <WhatsAppSeguimiento />
           </ChromeGate>
           </OffersProvider>
           </CategoryCountsProvider>

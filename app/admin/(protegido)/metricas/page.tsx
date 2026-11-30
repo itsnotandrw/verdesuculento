@@ -10,6 +10,7 @@ import { RATINGS } from '@/data/ratings';
 import { getAllProducts } from '@/lib/catalog/store';
 import { orders } from '@/lib/orders/store';
 import { fechaBogota, leerTrafico, sumarPorPrefijo } from '@/lib/trafico';
+import { BOTONES_WA, PAGINAS_WA } from '@/lib/whatsapp';
 
 export const metadata: Metadata = { title: 'Métricas · Dashboard', robots: { index: false, follow: false } };
 export const dynamic = 'force-dynamic';
@@ -42,6 +43,7 @@ export default async function MetricasPage() {
   const vistasCheckout = rutas.find((r) => r.nombre === '/checkout')?.n ?? 0;
   const alCarrito = trafico.reduce((a, d) => a + (d.campos['ev:carrito'] ?? 0), 0);
   const nombreDe = new Map(productos.map((p) => [p.id, p.name]));
+  const waProductos = sumarPorPrefijo(trafico, 'wapr:').slice(0, 8).map((r) => ({ nombre: nombreDe.get(r.nombre) ?? r.nombre, n: r.n }));
   const masVistos = rutas.filter((r) => r.nombre.startsWith('/producto/')).slice(0, 8).map((r) => ({ nombre: nombreDe.get(r.nombre.replace('/producto/', '')) ?? r.nombre, n: r.n }));
   const paginasTop = rutas.filter((r) => !r.nombre.startsWith('/producto/')).slice(0, 8);
   // Datos anteriores a la separación: el dominio publicitario cuenta como Google Ads y el propio dominio como directo.
@@ -62,6 +64,12 @@ export default async function MetricasPage() {
     { t: 'Pagaron', n: rango.length },
   ];
   const maxE = Math.max(1, ...embudo.map((e) => e.n));
+  // ---- clics a WhatsApp
+  const clicsWa = trafico.reduce((a, d) => a + (d.campos['ev:whatsapp'] ?? 0), 0);
+  const waHoy = hoyT?.campos['ev:whatsapp'] ?? 0;
+  const primerWa = trafico.find((d) => (d.campos['ev:whatsapp'] ?? 0) > 0)?.fecha;
+  const waPaginas = sumarPorPrefijo(trafico, 'wap:').map((f) => ({ nombre: PAGINAS_WA[f.nombre as keyof typeof PAGINAS_WA] ?? f.nombre, n: f.n }));
+  const waBotones = sumarPorPrefijo(trafico, 'wab:').map((f) => ({ nombre: BOTONES_WA[f.nombre as keyof typeof BOTONES_WA] ?? f.nombre, n: f.n }));
   const barra = (n: number, tope: number, color = 'var(--a-accent)') => (
     <div style={{ height: 8, borderRadius: 4, background: 'var(--a-line)', overflow: 'hidden', marginTop: 4 }}><div style={{ width: `${Math.min(100, (n / Math.max(1, tope)) * 100)}%`, height: '100%', background: color }} /></div>
   );
@@ -143,6 +151,27 @@ export default async function MetricasPage() {
           {filasTop(paginasTop.map((r) => ({ nombre: r.nombre === '/' ? 'Inicio' : r.nombre, n: r.n })), 'var(--a-info)')}
         </section>
       </div>
+
+      <h2 className="adm-h2" style={{ marginBottom: 10 }}>WhatsApp · últimos 30 días</h2>
+      <div className="adm-kpis" style={{ marginBottom: 16 }}>
+        <div className="adm-kpi"><small>Clics a WhatsApp</small><b>{clicsWa.toLocaleString('es-CO')}</b></div>
+        <div className="adm-kpi"><small>Hoy</small><b>{waHoy.toLocaleString('es-CO')}</b></div>
+        <div className="adm-kpi"><small>Añadieron al carrito</small><b>{alCarrito.toLocaleString('es-CO')}</b></div>
+        <div className="adm-kpi"><small>Pedidos pagados en la tienda</small><b>{rango.length}</b></div>
+      </div>
+      <div className="adm-grid adm-g2" style={{ marginBottom: 8 }}>
+        <section className="adm-card pad">
+          <h2 className="adm-h2" style={{ marginBottom: 12 }}>Desde qué página escriben</h2>
+          {filasTop(waPaginas)}
+          <h2 className="adm-h2" style={{ margin: '20px 0 12px' }}>Con qué botón</h2>
+          {filasTop(waBotones, 'var(--a-info)')}
+        </section>
+        <section className="adm-card pad">
+          <h2 className="adm-h2" style={{ marginBottom: 12 }}>Publicaciones por las que más escriben</h2>
+          {filasTop(waProductos)}
+        </section>
+      </div>
+      <p className="adm-hint" style={{ marginBottom: 16 }}>Son clics, no conversaciones ni personas: alguien puede abrir el chat y no escribir. {primerWa ? `Primer clic registrado: ${primerWa}.` : 'Aún no hay clics registrados; el conteo empieza desde que se publicó esta función.'}</p>
 
       <h2 className="adm-h2" style={{ marginBottom: 10 }}>Ventas · últimos 30 días</h2>
       <div className="adm-kpis" style={{ marginBottom: 16 }}>
