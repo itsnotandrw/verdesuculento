@@ -20,7 +20,7 @@ export const CONTACTO = {
       id: 'envios',
       nombre: 'Centro de entregas Soacha',
       corto: 'Entregas Soacha',
-      direccion: 'Calle 6 # 13-08, El Altico, Soacha, Cundinamarca',
+      direccion: 'Calle 6 # 3c-08, El Altico, Soacha, Cundinamarca',
       // Ficha de Google Maps del vivero (la más exacta, indicada por el negocio el 2026-11-23).
       mapa: 'https://maps.app.goo.gl/rswLdK2L58yKARaz6',
       coords: { lat: 4.5752459, lng: -74.2234033 },

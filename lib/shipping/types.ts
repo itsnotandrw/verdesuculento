@@ -133,6 +133,15 @@ export interface PickupResult {
   fee?: number;
 }
 
+/** Situación de una guía en el proveedor ahora mismo. */
+export interface EstadoGuia {
+  /** Estado actual; sin definir si el proveedor responde algo que no sabemos interpretar (no se cambia nada). */
+  estado?: ShipmentStatus;
+  /** Cancelada en el proveedor. */
+  anulada: boolean;
+  eventos: TrackingEvent[];
+}
+
 export interface ShippingWebhookEvent {
   /** Id del evento en el proveedor: la clave de idempotencia. */
   eventId: string;

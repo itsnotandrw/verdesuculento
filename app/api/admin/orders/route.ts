@@ -10,6 +10,8 @@ import { almacenamiento, orders } from '@/lib/orders/store';
 import { etiquetaEnvioPedido, etiquetaEstadoPedido, type Order } from '@/lib/orders/types';
 import { paymentProvider } from '@/lib/payments';
 import { shippingProvider } from '@/lib/shipping';
+import { sincronizarSeguimientos } from '@/lib/orders/orchestrator';
+import { tomarCandado } from '@/lib/orders/candado';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,8 +68,13 @@ function resumen(order: Order) {
           labelUrl: order.shipment.labelUrl,
           proveedor: order.shipment.provider,
           pickup: order.shipment.pickup,
+          anulada: order.shipment.anulada,
+          consultadaAt: order.shipment.consultadaAt,
+          creadaAt: order.shipment.createdAt,
+          carrierCode: order.shipment.carrierCode ?? order.selectedQuote.id.split(':')[1],
+          ultimo: [...order.tracking].sort((a, b) => b.occurredAt.localeCompare(a.occurredAt))[0],
           // Solo una guía recién generada de una transportadora real se puede anular o recoger.
-          puedeModificar: order.shipment.status === 'created' && order.shipment.provider !== 'pickup' && order.shipment.provider !== 'local',
+          puedeModificar: !order.shipment.anulada && order.shipment.status === 'created' && order.shipment.provider !== 'pickup' && order.shipment.provider !== 'local',
           cost: order.shipment.cost,
           // Solo se manda si de verdad difiere de lo cotizado — evita que el
           // panel muestre un número "distinto" cuando en realidad coincide.
@@ -88,12 +95,29 @@ function resumen(order: Order) {
   };
 }
 
+async function refrescarEnvios(): Promise<void> {
+  try {
+    const liberar = await tomarCandado('envios-panel', 60);
+    if (!liberar) return;
+    try {
+      await sincronizarSeguimientos(8, 2 * 60_000);
+    } finally {
+      await liberar();
+    }
+  } catch (error) {
+    console.warn('[admin] no se pudo refrescar el seguimiento:', error);
+  }
+}
+
 export async function GET(request: Request) {
   const noAutorizado = await autorizarAdmin(request);
   if (noAutorizado) return noAutorizado;
 
   try {
     const url = new URL(request.url);
+    // Con el panel abierto los envíos se consultan más seguido (cada guía, máximo una vez cada 2 minutos), sin que la
+    // pantalla tenga que esperar a la transportadora: lo nuevo aparece en el siguiente refresco.
+    void refrescarEnvios();
     const filtro = url.searchParams.get('status');
     const limite = Number(url.searchParams.get('limit')) || 200;
 

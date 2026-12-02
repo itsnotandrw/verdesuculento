@@ -74,7 +74,7 @@ export const env = {
     freeShippingFrom: 0,
 
     /**
-     * Bodega de despacho (origen de todas las guías): Calle 6 # 13-08,
+     * Bodega de despacho (origen de todas las guías): Calle 6 # 3c-08,
      * Soacha, Cundinamarca — confirmada por el negocio (misma dirección de
      * su página de Facebook), no un placeholder. DANE 25754000 verificado
      * contra /locate de Envia el 2026-09-13 (ver el mismo método en
@@ -88,7 +88,7 @@ export const env = {
       /** El esquema lo exige, pero con el DANE presente Envia no lo usa. */
       postalCode: str('SHIPPING_ORIGIN_POSTAL_CODE', ''),
       // FIJOS desde la sede de Soacha (data/contacto.ts): es la misma dirección que se publica y la que viaja en la guía.
-      // Una variable de Railway con otro valor (llegó a haber «Calle 6 # 3c-08») dejaría guías saliendo de un lugar distinto.
+      // Es la dirección real (confirmada el 2-dic-2026): el pin de Google Maps no es preciso y no manda sobre este texto.
       direccion: SEDE_ENVIOS.direccion.split(',')[0].trim(),
       /** Barrio de la bodega (lo lee el mensajero de la recogida). */
       barrio: (SEDE_ENVIOS.direccion.split(',')[1] ?? '').trim(),

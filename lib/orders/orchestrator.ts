@@ -44,7 +44,7 @@ import {
   type Order,
   type OrderLine,
   type PaymentMethodId,
-  type ShipmentStatus,
+  type ShipmentStatus, etiquetaEnvio,
 } from './types';
 
 export class OrderError extends Error {
@@ -810,54 +810,144 @@ export async function onShippingWebhook(evento: {
 }
 
 /**
- * Seguimiento por consulta directa: cada ciclo pregunta a la transportadora por los envíos que siguen en camino y
- * aplica los estados nuevos con el mismo camino (e idempotencia) que el webhook. Así el cliente ve avanzar su pedido
- * aunque el webhook no esté configurado o falle; el webhook solo lo vuelve más rápido.
+ * Seguimiento por consulta directa: se pregunta a la transportadora por los envíos que siguen abiertos. El estado que
+ * ella informa AHORA es la verdad (puede incluso devolver a «por recoger» uno mal marcado) y así el panel y el cliente
+ * ven avanzar el pedido aunque el webhook no esté configurado.
  *
- * Es barato a propósito: máximo 20 guías por ciclo, las consultadas hace más tiempo primero, y solo envíos de una
- * transportadora real que no estén entregados, devueltos ni anulados.
+ * Es barato a propósito: máximo 20 guías por vez, las consultadas hace más tiempo primero, y solo envíos de una
+ * transportadora real que no estén entregados ni devueltos.
  */
-const ultimaConsulta = new Map<string, number>();
-const CADA_MS = 25 * 60_000;
+const CADA_MS = 5 * 60_000;
 
-export async function sincronizarSeguimientos(max = 20): Promise<{ revisados: number; actualizados: number }> {
+/** Consulta una guía y aplica lo que cambió. Devuelve `true` si el pedido quedó distinto. */
+export async function actualizarSeguimiento(pedido: Order): Promise<boolean> {
   const proveedor = shippingProvider();
-  if (proveedor.id === 'tarifa-propia') return { revisados: 0, actualizados: 0 };
+  if (!esGuiaDeTransportadora(pedido)) return false;
+  const guia = pedido.shipment!.trackingNumber;
+
+  const consulta = proveedor.consultar
+    ? await proveedor.consultar(guia)
+    : await proveedor.track(guia).then((eventos) => ({ eventos, anulada: false, estado: [...eventos].sort((a, b) => a.occurredAt.localeCompare(b.occurredAt)).pop()?.status }));
+
+  let cambio = false;
+  await orders.update(pedido.id, (order) => {
+    // Mientras se consultaba pudo cambiarse la guía.
+    if (!order.shipment || order.shipment.trackingNumber !== guia) return order;
+    order.shipment.consultadaAt = new Date().toISOString();
+
+    const conocidos = new Set(order.tracking.map((t) => `${t.occurredAt}|${t.description}`));
+    // La respuesta sin historial trae un evento sintético: solo vale si el pedido no tiene nada propio.
+    const nuevos = consulta.eventos
+      .filter((e) => !conocidos.has(`${e.occurredAt}|${e.description}`))
+      .filter((e) => !(order.tracking.length && /^(created|pending|canceled|cancelled)$/i.test(e.description)))
+      .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
+    for (const e of nuevos) {
+      order.tracking.push(e);
+      registrar(order, { type: 'envio_actualizado', actor: 'sistema', message: `Transportadora: ${e.description}` });
+      cambio = true;
+    }
+
+    if (consulta.anulada) {
+      if (!order.shipment.anulada) {
+        order.shipment.anulada = true;
+        order.alerta = `La guía ${guia} (${order.shipment.carrier}) aparece CANCELADA en la transportadora. Registra la guía nueva con «Cambiar guía» para que el cliente pueda rastrear su pedido.`;
+        registrar(order, { type: 'guia_cancelada_proveedor', actor: 'sistema', message: `La guía ${guia} aparece cancelada en la transportadora.` });
+        cambio = true;
+      }
+      return order;
+    }
+
+    if (consulta.estado && consulta.estado !== order.shipment.status) {
+      order.shipment.status = consulta.estado;
+      order.status = derivarEstado(order.payment, order.shipment);
+      const critico = consulta.estado === 'incident' && order.payment.method === 'COD';
+      registrar(order, {
+        type: critico ? 'novedad_contra_entrega' : 'envio_actualizado',
+        actor: 'sistema',
+        message: `${critico ? 'PRIORIDAD: novedad en un contra entrega. ' : ''}Estado del envío: ${etiquetaEnvio(consulta.estado)}.`,
+      });
+      cambio = true;
+    }
+    return order;
+  });
+  return cambio;
+}
+
+export async function sincronizarSeguimientos(max = 20, edadMinimaMs = CADA_MS): Promise<{ revisados: number; actualizados: number }> {
+  if (shippingProvider().id === 'tarifa-propia') return { revisados: 0, actualizados: 0 };
 
   const ahora = Date.now();
+  const edad = (o: Order) => ahora - new Date(o.shipment!.consultadaAt ?? 0).getTime();
   const todos = await orders.list({ limite: 500 });
   const enCurso = todos
-    .filter((o) => esGuiaDeTransportadora(o) && !['delivered', 'returned'].includes(o.shipment!.status))
-    .filter((o) => ahora - (ultimaConsulta.get(o.shipment!.trackingNumber) ?? 0) >= CADA_MS)
-    .sort((a, b) => (ultimaConsulta.get(a.shipment!.trackingNumber) ?? 0) - (ultimaConsulta.get(b.shipment!.trackingNumber) ?? 0))
+    .filter((o) => esGuiaDeTransportadora(o) && !o.shipment!.anulada && !['delivered', 'returned'].includes(o.shipment!.status))
+    .filter((o) => edad(o) >= edadMinimaMs)
+    .sort((a, b) => edad(b) - edad(a))
     .slice(0, max);
 
   let actualizados = 0;
   for (const pedido of enCurso) {
-    const guia = pedido.shipment!.trackingNumber;
-    ultimaConsulta.set(guia, ahora);
     try {
-      const eventos = await proveedor.track(guia);
-      const conocidos = new Set(pedido.tracking.map((t) => `${t.occurredAt}|${t.description}`));
-      const nuevos = eventos
-        .filter((e) => !conocidos.has(`${e.occurredAt}|${e.description}`))
-        .sort((a, b) => a.occurredAt.localeCompare(b.occurredAt));
-      for (const e of nuevos) {
-        const r = await onShippingWebhook({
-          eventId: `sondeo:${guia}:${e.occurredAt}:${e.description}`.slice(0, 200),
-          trackingNumber: guia,
-          status: e.status,
-          description: e.description,
-          occurredAt: e.occurredAt,
-          location: e.location,
-        });
-        if (r.procesado) actualizados++;
-      }
+      if (await actualizarSeguimiento(pedido)) actualizados++;
     } catch (error) {
-      console.warn(`[seguimiento] no se pudo consultar la guía ${guia}:`, error instanceof Error ? error.message.slice(0, 160) : error);
+      console.warn(`[seguimiento] no se pudo consultar la guía ${pedido.shipment!.trackingNumber}:`, error instanceof Error ? error.message.slice(0, 160) : error);
     }
   }
   return { revisados: enCurso.length, actualizados };
+}
+
+/**
+ * Registra en el pedido una guía hecha por fuera (en la página del proveedor). La anterior queda en el historial, el
+ * cliente recibe el número nuevo por correo y el seguimiento continúa con él. No compra ni anula nada.
+ */
+export async function cambiarGuia(
+  orderId: string,
+  quien: string,
+  nueva: { trackingNumber: string; carrierCode: string; carrier: string; recogida?: string; avisarCliente: boolean }
+): Promise<Order | null> {
+  const pedido = await orders.byId(orderId);
+  if (!pedido) throw new OrderError('Pedido no encontrado.', 'pedido_no_encontrado');
+  if (pedido.payment.status !== 'approved') throw new OrderError('El pedido no tiene el pago aprobado.', 'guia_no_modificable');
+  if (pedido.selectedQuote.provider === 'pickup' || pedido.selectedQuote.provider === 'local') {
+    throw new OrderError('Este pedido no se envía con transportadora.', 'guia_no_modificable');
+  }
+  if (pedido.shipment?.status === 'delivered') throw new OrderError('El pedido ya figura como entregado.', 'guia_no_modificable');
+  if (pedido.shipment?.trackingNumber === nueva.trackingNumber) throw new OrderError('Esa guía ya es la del pedido.', 'guia_no_modificable');
+  const otro = await orders.byTrackingNumber(nueva.trackingNumber);
+  if (otro && otro.id !== orderId && otro.shipment?.trackingNumber === nueva.trackingNumber) {
+    throw new OrderError(`Esa guía ya está en el pedido ${otro.reference}.`, 'guia_no_modificable');
+  }
+
+  const ahora = new Date().toISOString();
+  const actualizado = await orders.update(orderId, (order) => {
+    const anterior = order.shipment;
+    if (anterior) {
+      order.guiasAnuladas = [...(order.guiasAnuladas ?? []), { trackingNumber: anterior.trackingNumber, carrier: anterior.carrier, cancelledAt: ahora, cancelledBy: quien }];
+    }
+    order.shipment = {
+      provider: shippingProvider().id,
+      status: 'created',
+      carrier: nueva.carrier,
+      carrierCode: nueva.carrierCode,
+      service: anterior?.service ?? order.selectedQuote.service,
+      cost: anterior?.cost ?? order.selectedQuote.cost,
+      trackingNumber: nueva.trackingNumber,
+      codAmount: anterior?.codAmount,
+      createdAt: ahora,
+      ...(nueva.recogida ? { pickup: { number: nueva.recogida, date: '', timeFrom: '', timeTo: '', requestedAt: ahora, requestedBy: quien } } : {}),
+    };
+    order.tracking = [{ status: 'created', description: `Guía generada con ${nueva.carrier}.`, occurredAt: ahora }];
+    order.status = derivarEstado(order.payment, order.shipment);
+    if (order.alerta && anterior && order.alerta.includes(anterior.trackingNumber)) order.alerta = undefined;
+    registrar(order, {
+      type: 'guia_cambiada',
+      actor: 'admin',
+      message: `${quien} cambió la guía ${anterior ? `${anterior.trackingNumber} por ` : ''}${nueva.trackingNumber} (${nueva.carrier}).${nueva.recogida ? ` Recogida ${nueva.recogida}.` : ''}`,
+    });
+    return order;
+  });
+  if (actualizado && nueva.avisarCliente) enviarSinFallar(correoEnvio(actualizado), 'guía cambiada');
+  return actualizado;
 }
 
 /**
@@ -911,6 +1001,7 @@ export async function marcarRecogido(orderId: string, quien: string): Promise<Or
 
 /** Código de la transportadora en el proveedor, sacado del id de la cotización congelada en el pedido (`envia:<carrier>:<servicio>`). */
 function codigoTransportadora(pedido: Order): string {
+  if (pedido.shipment?.carrierCode) return pedido.shipment.carrierCode;
   const partes = pedido.selectedQuote.id.split(':');
   return partes.length >= 3 ? partes[1] : pedido.selectedQuote.carrier;
 }
@@ -928,6 +1019,7 @@ export async function anularGuia(orderId: string, quien: string): Promise<Order 
   if (!pedido) throw new OrderError('Pedido no encontrado.', 'pedido_no_encontrado');
   if (!esGuiaDeTransportadora(pedido)) throw new OrderError('Este pedido no tiene una guía de transportadora que anular.', 'guia_no_modificable');
   const guia = pedido.shipment!;
+  if (guia.anulada) throw new OrderError('Esa guía ya está cancelada: usa «Cambiar guía».', 'guia_no_modificable');
   if (guia.status !== 'created') {
     throw new OrderError('La transportadora ya recogió o movió el paquete: la guía no se puede anular desde aquí.', 'guia_no_modificable');
   }
@@ -967,7 +1059,7 @@ export async function agendarRecogida(
 ): Promise<{ order: Order | null; paquetes: number; numero: string }> {
   const pedido = await orders.byId(orderId);
   if (!pedido) throw new OrderError('Pedido no encontrado.', 'pedido_no_encontrado');
-  if (!esGuiaDeTransportadora(pedido) || pedido.shipment!.status !== 'created') {
+  if (!esGuiaDeTransportadora(pedido) || pedido.shipment!.status !== 'created' || pedido.shipment!.anulada) {
     throw new OrderError('Solo se puede agendar la recogida de una guía recién generada (la transportadora aún no la tiene).', 'recogida_invalida');
   }
   if (pedido.shipment!.pickup) throw new OrderError('Este paquete ya tiene una recogida agendada.', 'recogida_invalida');
@@ -990,7 +1082,7 @@ export async function agendarRecogida(
   const carrierCode = codigoTransportadora(pedido);
   const todos = await orders.list({ limite: 500 });
   const grupo = todos.filter(
-    (o) => !o.esPrueba && esGuiaDeTransportadora(o) && o.shipment!.status === 'created' && !o.shipment!.pickup && codigoTransportadora(o) === carrierCode
+    (o) => !o.esPrueba && esGuiaDeTransportadora(o) && !o.shipment!.anulada && o.shipment!.status === 'created' && !o.shipment!.pickup && codigoTransportadora(o) === carrierCode
   );
   if (!grupo.some((o) => o.id === pedido.id)) grupo.push(pedido);
 

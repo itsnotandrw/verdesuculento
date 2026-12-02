@@ -54,15 +54,24 @@ export function analizarTienda({ pedidos, productos, promos, agotados, trafico, 
   if (sinGuia.length) {
     avisos.push({ id: 'sin-guia', nivel: 'urgente', titulo: varios(sinGuia.length, 'pedido pagado sin guía', 'pedidos pagados sin guía'), detalle: `${nombres(sinGuia.map((o) => o.reference))}. Genera la guía (o confirma el contra entrega) para poder despachar.`, enlace: aVentas('Generar guía') });
   }
-  const conAlerta = reales.filter((o) => o.alerta);
+  const conAlerta = reales.filter((o) => o.alerta && !o.shipment?.anulada);
   if (conAlerta.length) {
     avisos.push({ id: 'alertas', nivel: 'urgente', titulo: varios(conAlerta.length, 'pedido con alerta de pago', 'pedidos con alerta de pago'), detalle: `${conAlerta[0].reference}: ${conAlerta[0].alerta}`, enlace: aVentas('Revisar') });
   }
+  const canceladas = reales.filter((o) => o.shipment?.anulada);
+  if (canceladas.length) {
+    avisos.push({ id: 'guia-cancelada', nivel: 'urgente', titulo: varios(canceladas.length, 'pedido con la guía cancelada', 'pedidos con la guía cancelada'), detalle: `${nombres(canceladas.map((o) => o.reference))}. Registra la guía nueva con «Cambiar guía»: el comprador no puede rastrear la anterior.`, enlace: aVentas('Cambiar guía') });
+  }
+  const sinRecoger = reales.filter((o) => o.shipment && !o.shipment.anulada && o.shipment.status === 'created' && o.shipment.provider !== 'pickup' && o.shipment.provider !== 'local' && hace(o.shipment.createdAt) > DIA);
+  if (sinRecoger.length) {
+    avisos.push({ id: 'sin-recoger', nivel: 'urgente', titulo: varios(sinRecoger.length, 'paquete sin recoger hace más de un día', 'paquetes sin recoger hace más de un día'), detalle: `${nombres(sinRecoger.map((o) => o.reference))}. Revisa la recogida o lleva el paquete a un punto de la transportadora.`, enlace: aVentas('Revisar') });
+  }
+  // La guía cancelada ya tiene su propio aviso: no se repite como alerta ni como envío demorado.
   const problemas = reales.filter((o) => o.shipment && ['incident', 'returned'].includes(o.shipment.status));
   if (problemas.length) {
     avisos.push({ id: 'novedad', nivel: 'urgente', titulo: varios(problemas.length, 'envío con novedad o devuelto', 'envíos con novedad o devueltos'), detalle: `${nombres(problemas.map((o) => o.reference))}. Habla con la transportadora y con el cliente.`, enlace: aVentas('Ver pedido') });
   }
-  const estancados = reales.filter((o) => o.shipment && ['created', 'picked_up', 'in_transit', 'out_for_delivery'].includes(o.shipment.status) && hace(o.shipment.createdAt) > DIAS_ESTANCADO * DIA);
+  const estancados = reales.filter((o) => o.shipment && !o.shipment.anulada && ['picked_up', 'in_transit', 'out_for_delivery'].includes(o.shipment.status) && hace(o.shipment.createdAt) > DIAS_ESTANCADO * DIA);
   if (estancados.length) {
     const dias = Math.floor(Math.max(...estancados.map((o) => hace(o.shipment!.createdAt))) / DIA);
     avisos.push({ id: 'estancados', nivel: 'mejorar', titulo: varios(estancados.length, 'envío lleva demasiado sin entregarse', 'envíos llevan demasiado sin entregarse'), detalle: `${nombres(estancados.map((o) => o.reference))}: hasta ${dias} días desde la guía. Si ya se entregó, actualízalo.`, enlace: aVentas('Actualizar') });

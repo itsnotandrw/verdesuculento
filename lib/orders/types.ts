@@ -118,6 +118,12 @@ export interface OrderShipment {
   codSettledAt?: string;
   createdAt: string;
   externalId?: string;
+  /** Código de la transportadora en el proveedor, cuando la guía no salió de la cotización del pedido. */
+  carrierCode?: string;
+  /** La guía aparece cancelada en el proveedor: no sirve para rastrear y hay que registrar la nueva. */
+  anulada?: boolean;
+  /** Última vez que se consultó su estado en el proveedor. */
+  consultadaAt?: string;
   /**
    * Lo que la transportadora facturó de verdad al generar la guía, cuando el
    * proveedor lo informa. `cost` es lo que se le mostró al cliente y no
@@ -240,6 +246,8 @@ export interface PublicOrder {
   shippingCost: number;
   couponDiscount?: number;
   couponCode?: string;
+  /** La guía anterior quedó cancelada y todavía no se registra la nueva. */
+  guiaEnCambio?: boolean;
   /** Entrega el mismo día sin valor definido: el vivero lo confirma por WhatsApp (no es "gratis"). */
   envioPorConfirmar?: boolean;
   lines: Array<{ name: string; qty: number; unitPrice: number; listPrice?: number; promo?: string; color: string; size: string }>;
@@ -291,10 +299,14 @@ export function etiquetaEstadoPedido(order: Pick<Order, 'status' | 'shipment'> &
     if (order.status === 'shipped') return 'Listo para recoger';
     if (order.status === 'delivered') return 'Recogido';
   }
+  // Una guía recién generada todavía no ha salido: decir «En camino» confunde al operador y al comprador.
+  if (order.status === 'shipped' && order.shipment?.anulada) return 'Guía por cambiar';
+  if (order.status === 'shipped' && order.shipment?.status === 'created') return order.shipment.provider === 'local' ? 'Por entregar' : 'Por recoger';
   return etiquetaEstado(order.status);
 }
 
 export function etiquetaEnvioPedido(shipment: OrderShipment): string {
+  if (shipment.anulada) return 'Guía cancelada';
   if (shipment.provider === 'pickup') {
     if (shipment.status === 'created') return 'Listo para recoger';
     if (shipment.status === 'delivered') return 'Recogido';
@@ -333,7 +345,8 @@ export function toPublicOrder(order: Order): PublicOrder {
     paymentReference: order.payment.reference,
     shipmentStatus: order.shipment?.status ?? 'not_created',
     carrier: order.shipment?.carrier,
-    trackingNumber: order.shipment?.trackingNumber,
+    trackingNumber: order.shipment?.anulada ? undefined : order.shipment?.trackingNumber,
+    guiaEnCambio: order.shipment?.anulada || undefined,
     etaLabel: order.selectedQuote.etaLabel,
     total: order.total,
     subtotal: order.subtotal,

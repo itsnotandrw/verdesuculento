@@ -26,6 +26,7 @@ interface PublicOrder {
   couponDiscount?: number;
   couponCode?: string;
   envioPorConfirmar?: boolean;
+  guiaEnCambio?: boolean;
   lines: Array<{ name: string; qty: number; unitPrice: number; listPrice?: number; promo?: string; color: string; size: string }>;
   destino: string;
   tracking: Array<{ status: string; description: string; occurredAt: string; location?: string }>;
@@ -72,6 +73,8 @@ function etiquetaEstadoCliente(pedido: PublicOrder): string {
   }
   // Contra entrega sin guía todavía: el vivero primero confirma el pedido con el cliente por WhatsApp.
   if (pedido.paymentMethod === 'COD' && pedido.status === 'paid' && pedido.shipmentStatus === 'not_created') return 'Por confirmar';
+  // Con guía pero sin recoger todavía no va en camino.
+  if (pedido.status === 'shipped' && (pedido.guiaEnCambio || pedido.shipmentStatus === 'created')) return 'Preparando envío';
   return ETIQUETA[pedido.status] ?? pedido.status;
 }
 
@@ -345,6 +348,13 @@ export default function OrderStatus({
                 </span>
               </div>
             )}
+          </div>
+        )}
+
+        {pedido.guiaEnCambio && (
+          <div className="pay-panel" style={{ marginBottom: 32 }}>
+            <div className="eyebrow" style={{ marginBottom: 10 }}>Envío</div>
+            <p style={{ fontSize: 14, lineHeight: 1.6 }}>Estamos actualizando la guía de tu envío. En cuanto quede lista la verás aquí.</p>
           </div>
         )}
 

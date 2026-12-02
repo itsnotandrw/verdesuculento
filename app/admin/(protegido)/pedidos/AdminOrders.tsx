@@ -1,167 +1,106 @@
 'use client';
 
 /**
- * Panel de verificación de pagos.
+ * Bandeja de pedidos del panel.
  *
- * Es la contraparte operativa del pago manual: mientras no haya pasarela, este
- * es el lugar donde alguien mira el extracto y aprueba. La bandeja ordena
- * primero lo que espera acción humana, porque cada minuto ahí es un despacho
- * que no sale.
+ * Cada pedido dice de un vistazo en qué paso va y qué hay que hacer. La lista se
+ * refresca sola mientras la pestaña está a la vista (pedidos nuevos y avances de
+ * la transportadora aparecen sin tocar nada).
  *
- * La autenticación ya no vive acá: el layout de `app/admin/(protegido)/`
- * exige sesión antes de renderizar esta página, y cada fetch manda la cookie
- * httpOnly sola (comportamiento normal del navegador en same-origin, sin
- * `Authorization` a mano). Si una sesión expira a mitad de uso, la API
- * responde 401 y este componente manda a /admin/login — ver `cargar()`.
+ * La autenticación no vive acá: el layout de `app/admin/(protegido)/` exige
+ * sesión, y cada fetch manda la cookie httpOnly sola. Si la sesión expira a
+ * mitad de uso, la API responde 401 y se vuelve a /admin/login.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatCOP } from '@/data/catalog';
+import { toast } from '@/components/admin/toast';
+import { TRANSPORTADORAS_GUIA } from '@/lib/shipping/constants';
+import { type Pedido, FILTROS, delFiltro, pasos, situacion, hace } from './estado';
 
-interface Linea {
-  name: string;
-  qty: number;
-  unitPrice: number;
-  color: string;
-  size: string;
-}
-
-interface Evento {
-  at: string;
-  type: string;
-  message: string;
-  actor: string;
-}
-
-interface Pedido {
-  id: string;
-  reference: string;
-  orderNumber: number | null;
-  createdAt: string;
-  status: string;
-  statusLabel: string;
-  cliente: string;
-  email: string;
-  telefono: string;
-  esRecogerEnTienda: boolean;
-  destino: string;
-  direccion: string;
-  total: number;
-  subtotal: number;
-  shippingCost: number;
-  metodo: string;
-  pagoEstado: string;
-  pagoReferencia: string;
-  declaradoEn?: string;
-  aprobadoEn?: string;
-  verificadoPor?: string;
-  nota?: string;
-  alerta?: string | null;
-  esPrueba: boolean;
-  envio: {
-    carrier: string;
-    service: string;
-    trackingNumber: string;
-    statusLabel: string;
-    codAmount?: number;
-    codSettledAt?: string;
-    labelUrl?: string;
-    cost?: number;
-    actualCost?: number;
-    proveedor?: string;
-    puedeModificar?: boolean;
-    pickup?: { number: string; date: string; timeFrom: string; timeTo: string; fee?: number };
-  } | null;
-  lineas: Linea[];
-  timeline: Evento[];
-}
-
-interface Resumen {
-  total: number;
-  porVerificar: number;
-  pagadosSinGuia: number;
-  recaudosPendientes: number;
-}
+const CADA_MS = 20_000;
+const LLAVE_OPERADOR = 'verde-admin-operador';
 
 interface Sistema {
-  almacenamiento: { id: string; durable: boolean; serverless: boolean; apto: boolean; motivo?: string };
-  pagos: string;
-  envios: string;
-}
-
-const TONO: Record<string, 'wait' | 'ok' | 'bad'> = {
-  awaiting_payment: 'wait',
-  payment_in_review: 'wait',
-  paid: 'ok',
-  shipped: 'ok',
-  delivered: 'ok',
-  cancelled: 'bad',
-  expired: 'bad',
-};
-
-const FILTROS: { id: string; label: string; estados: string[] | null }[] = [
-  { id: 'todos', label: 'Todos', estados: null },
-  { id: 'verificar', label: 'Por verificar', estados: ['awaiting_payment', 'payment_in_review'] },
-  { id: 'enviar', label: 'Por enviar', estados: ['paid'] },
-  { id: 'camino', label: 'En camino', estados: ['shipped'] },
-  { id: 'entregados', label: 'Entregados', estados: ['delivered'] },
-  { id: 'cerrados', label: 'Cancelados / vencidos', estados: ['cancelled', 'expired'] },
-  { id: 'pruebas', label: 'Pruebas', estados: null },
-];
-
-/** Los pedidos de prueba solo salen en su propia pestaña; las demás muestran pedidos reales. */
-function delFiltro(lista: Pedido[], id: string): Pedido[] {
-  if (id === 'pruebas') return lista.filter((p) => p.esPrueba);
-  const estados = FILTROS.find((f) => f.id === id)?.estados;
-  return lista.filter((p) => !p.esPrueba && (!estados || estados.includes(p.status)));
+  almacenamiento: { apto: boolean; motivo?: string };
 }
 
 export default function AdminOrders() {
   const router = useRouter();
   const [filtro, setFiltro] = useState('todos');
-  const [pedidos, setPedidos] = useState<Pedido[]>([]);
-  const [resumen, setResumen] = useState<Resumen | null>(null);
+  const [buscar, setBuscar] = useState('');
+  const [pedidos, setPedidos] = useState<Pedido[] | null>(null);
   const [sistema, setSistema] = useState<Sistema | null>(null);
-  const [cargando, setCargando] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [abierto, setAbierto] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState<string | null>(null);
   const [operador, setOperador] = useState('');
+  const [leidoEn, setLeidoEn] = useState<number | null>(null);
+  const [cargando, setCargando] = useState(false);
+  const [ahora, setAhora] = useState(() => Date.now());
+  const [nuevos, setNuevos] = useState<string[]>([]);
+  const vistos = useRef<Map<string, string> | null>(null);
+  const enVuelo = useRef(false);
 
   const cargar = useCallback(async () => {
+    if (enVuelo.current) return;
+    enVuelo.current = true;
     setCargando(true);
-    setError(null);
     try {
       const respuesta = await fetch('/api/admin/orders', { cache: 'no-store' });
-
       if (respuesta.status === 401) {
-        // La sesión expiró (o la cookie se venció) a mitad de uso -- de
-        // vuelta al login, no tiene sentido mostrar un error genérico acá.
         router.push('/admin/login?next=/admin/pedidos');
         return;
       }
-
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.error ?? 'No se pudo cargar.');
+      const lista: Pedido[] = datos.orders ?? [];
 
-      setPedidos(datos.orders ?? []);
-      setResumen(datos.resumen ?? null);
+      // Avisar solo lo que cambió desde la lectura anterior (nunca en la primera).
+      const antes = vistos.current;
+      if (antes) {
+        const llegados = lista.filter((p) => !antes.has(p.id) && !p.esPrueba);
+        if (llegados.length) {
+          setNuevos((n) => [...n, ...llegados.map((p) => p.id)]);
+          toast(llegados.length === 1 ? `Pedido nuevo: ${llegados[0].reference} · ${formatCOP(llegados[0].total)}` : `${llegados.length} pedidos nuevos`);
+        }
+        for (const p of lista) {
+          const previo = antes.get(p.id);
+          if (previo !== undefined && previo !== p.statusLabel && !p.esPrueba) toast(`${p.reference}: ${p.statusLabel}`);
+        }
+      }
+      vistos.current = new Map(lista.map((p) => [p.id, p.statusLabel]));
+
+      setPedidos(lista);
       setSistema(datos.sistema ?? null);
+      setLeidoEn(Date.now());
+      setError(null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Error al cargar.');
     } finally {
+      enVuelo.current = false;
       setCargando(false);
     }
   }, [router]);
 
   useEffect(() => {
+    setOperador(localStorage.getItem(LLAVE_OPERADOR) ?? '');
     cargar();
+    const visible = () => document.visibilityState === 'visible';
+    const refresco = setInterval(() => { if (visible()) cargar(); }, CADA_MS);
+    const reloj = setInterval(() => setAhora(Date.now()), 5_000);
+    const alVolver = () => { if (visible()) cargar(); };
+    document.addEventListener('visibilitychange', alVolver);
+    return () => {
+      clearInterval(refresco);
+      clearInterval(reloj);
+      document.removeEventListener('visibilitychange', alVolver);
+    };
   }, [cargar]);
 
-  const accionar = async (pedido: Pedido, accion: string, extra: Record<string, unknown> = {}) => {
+  const accionar = async (pedido: Pedido, accion: string, extra: Record<string, unknown> = {}, listo?: string): Promise<boolean> => {
     setOcupado(pedido.id);
-    setError(null);
     try {
       const respuesta = await fetch(`/api/admin/orders/${pedido.id}`, {
         method: 'POST',
@@ -170,363 +109,337 @@ export default function AdminOrders() {
       });
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.error ?? 'No se pudo aplicar la acción.');
+      // Lo que hizo el propio operador no se anuncia como novedad.
+      if (datos.statusLabel) vistos.current?.set(pedido.id, datos.statusLabel);
+      if (listo) toast(listo);
       await cargar();
+      return true;
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Error al aplicar la acción.');
+      toast(e instanceof Error ? e.message : 'Error al aplicar la acción.', 'bad');
+      return false;
     } finally {
       setOcupado(null);
     }
   };
 
-  // ------------------------------------------------------------- bandeja
+  const lista = pedidos ?? [];
+  const termino = buscar.trim().toLowerCase();
+  const encontrados = termino
+    ? lista.filter((p) => [p.reference, p.cliente, p.telefono, p.email, p.destino, p.envio?.trackingNumber, p.orderNumber && `#${p.orderNumber}`].some((v) => String(v ?? '').toLowerCase().includes(termino)))
+    : delFiltro(lista, filtro);
+
   return (
-    <div style={{ paddingTop: 20 }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 16, flexWrap: 'wrap', marginBottom: 28 }}>
-          <div>
-            <div className="eyebrow" style={{ marginBottom: 10 }}>PANEL INTERNO</div>
-            <h1 className="display" style={{ fontSize: 'clamp(32px, 6vw, 48px)' }}>Pedidos</h1>
-          </div>
-          <button className="btn btn-ghost btn-sm" onClick={() => cargar()} disabled={cargando}>
-            {cargando ? 'Actualizando…' : 'Actualizar'}
-          </button>
-        </div>
-
-        {sistema && !sistema.almacenamiento.apto && (
-          <div className="admin-alerta" role="alert">
-            <strong style={{ display: 'block', marginBottom: 6 }}>
-              El checkout está rechazando pedidos
-            </strong>
-            {sistema.almacenamiento.motivo}
-          </div>
-        )}
-
-        {resumen && (
-          <div className="admin-stats">
-            <Stat valor={resumen.porVerificar} etiqueta="Por verificar" destacado={resumen.porVerificar > 0} />
-            <Stat valor={resumen.pagadosSinGuia} etiqueta="Pagados sin guía" destacado={resumen.pagadosSinGuia > 0} />
-            <Stat valor={resumen.recaudosPendientes} etiqueta="Recaudos por conciliar" />
-            <Stat valor={resumen.total} etiqueta="Pedidos totales" />
-          </div>
-        )}
-
-        <div style={{ margin: '24px 0 32px' }}>
-          <label className="checkout-label" htmlFor="admin-operador">Tu nombre (queda en la bitácora del pedido)</label>
-          <input
-            id="admin-operador"
-            className="checkout-input"
-            value={operador}
-            onChange={(e) => setOperador(e.target.value)}
-            placeholder="Quién está verificando"
-            style={{ maxWidth: 320 }}
-          />
-        </div>
-
-        {error && <p style={{ fontSize: 13, color: '#ef4444', marginBottom: 20 }}>{error}</p>}
-
-        {sistema && (
-          <p className="mono" style={{ fontSize: 10.5, color: 'var(--fg-mute)', marginBottom: 20, letterSpacing: '0.05em' }}>
-            pagos: {sistema.pagos} · envíos: {sistema.envios} · pedidos: {sistema.almacenamiento.id}
+    <div className="ped">
+      <div className="adm-pagehead">
+        <div>
+          <h1 className="adm-title">Pedidos</h1>
+          <p className="ped-vivo" data-error={error ? 'true' : 'false'}>
+            <span className="ped-punto" aria-hidden />
+            {error ? `Sin actualizar: ${error}` : leidoEn ? `En vivo · actualizado ${hace(new Date(leidoEn).toISOString(), ahora)}` : 'Cargando…'}
           </p>
-        )}
+        </div>
+        <button className="adm-btn line sm" onClick={() => cargar()} disabled={cargando}>{cargando ? 'Actualizando…' : 'Actualizar ahora'}</button>
+      </div>
 
-        <div role="tablist" aria-label="Estado de los pedidos" style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 20 }}>
+      {sistema && !sistema.almacenamiento.apto && (
+        <div className="admin-alerta" role="alert">
+          <strong style={{ display: 'block', marginBottom: 6 }}>El checkout está rechazando pedidos</strong>
+          {sistema.almacenamiento.motivo}
+        </div>
+      )}
+
+      <div className="ped-barra">
+        <div className="adm-chips" role="tablist" aria-label="Estado de los pedidos">
           {FILTROS.map((f) => {
-            const n = delFiltro(pedidos, f.id).length;
-            const activo = filtro === f.id;
+            const n = delFiltro(lista, f.id).length;
             return (
-              <button key={f.id} role="tab" aria-selected={activo} className="chip" onClick={() => setFiltro(f.id)}
-                style={activo ? { background: 'var(--accent)', color: 'var(--accent-fg)', borderColor: 'var(--accent)' } : undefined}>
-                {f.label} · {n}
+              <button key={f.id} role="tab" aria-selected={!termino && filtro === f.id} className={`adm-chip ${!termino && filtro === f.id ? 'on' : ''}`} data-urge={f.urge && n > 0 ? 'true' : undefined} onClick={() => { setFiltro(f.id); setBuscar(''); }}>
+                {f.label} <b>{n}</b>
               </button>
             );
           })}
         </div>
+        <input className="adm-input ped-buscar" type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Nombre, referencia o guía" aria-label="Buscar pedidos" />
+      </div>
 
-        {pedidos.length === 0 && !cargando && (
-          <p style={{ color: 'var(--fg-dim)' }}>Todavía no hay pedidos.</p>
+      {pedidos && encontrados.length === 0 && (
+        <div className="adm-card adm-empty">{termino ? 'Ningún pedido coincide con la búsqueda.' : lista.length === 0 ? 'Todavía no hay pedidos.' : 'No hay pedidos en esta pestaña.'}</div>
+      )}
+
+      <div className="adm-grid">
+        {encontrados.map((pedido) => (
+          <Tarjeta
+            key={pedido.id}
+            pedido={pedido}
+            ahora={ahora}
+            nuevo={nuevos.includes(pedido.id)}
+            abierto={abierto === pedido.id}
+            trabajando={ocupado === pedido.id}
+            alternar={() => { setAbierto(abierto === pedido.id ? null : pedido.id); setNuevos((n) => n.filter((i) => i !== pedido.id)); }}
+            accionar={accionar}
+          />
+        ))}
+      </div>
+
+      <label className="ped-operador">
+        <span>Tu nombre (queda en la bitácora de cada pedido)</span>
+        <input className="adm-input" value={operador} onChange={(e) => { setOperador(e.target.value); localStorage.setItem(LLAVE_OPERADOR, e.target.value); }} placeholder="Quién está atendiendo" />
+      </label>
+    </div>
+  );
+}
+
+type Accionar = (pedido: Pedido, accion: string, extra?: Record<string, unknown>, listo?: string) => Promise<boolean>;
+
+function Tarjeta({ pedido, ahora, nuevo, abierto, trabajando, alternar, accionar }: {
+  pedido: Pedido; ahora: number; nuevo: boolean; abierto: boolean; trabajando: boolean; alternar: () => void; accionar: Accionar;
+}) {
+  const s = situacion(pedido, ahora);
+  const avance = pasos(pedido);
+  return (
+    <article className="adm-card ped-card" data-tono={s.tono} data-nuevo={nuevo ? 'true' : undefined}>
+      <button className="ped-cabeza" onClick={alternar} aria-expanded={abierto}>
+        <span className="ped-linea">
+          {pedido.orderNumber != null && <b className="ped-num">#{pedido.orderNumber}</b>}
+          <span className="ped-ref">{pedido.reference}</span>
+          <span className={`adm-badge ${s.tono}`}>{pedido.statusLabel}</span>
+          {nuevo && <span className="adm-badge info">Nuevo</span>}
+          {pedido.esPrueba && <span className="adm-badge warn">Prueba</span>}
+          <b className="ped-total adm-money">{formatCOP(pedido.total)}</b>
+        </span>
+        <span className="ped-quien">{pedido.cliente} · {pedido.destino} · {hace(pedido.createdAt, ahora)}</span>
+        {avance && (
+          <span className="ped-pasos" aria-label={`Avance: ${avance.etiquetas[avance.actual] ?? 'Entregado'}`}>
+            {avance.etiquetas.map((e, i) => (
+              <span key={e} data-hecho={i < avance.actual ? 'true' : undefined} data-actual={i === avance.actual ? 'true' : undefined}>{e}</span>
+            ))}
+          </span>
         )}
+        <span className="ped-sigue"><b>{s.titulo}</b> {s.detalle}</span>
+      </button>
 
-        <div style={{ display: 'grid', gap: 12 }}>
-          {delFiltro(pedidos, filtro).map((pedido) => {
-            const expandido = abierto === pedido.id;
-            const trabajando = ocupado === pedido.id;
+      {abierto && <Detalle pedido={pedido} ahora={ahora} trabajando={trabajando} accionar={accionar} />}
+    </article>
+  );
+}
 
-            return (
-              <div key={pedido.id} className="pay-panel" style={{ padding: 20 }}>
-                <button
-                  className="ped-row"
-                  onClick={() => setAbierto(expandido ? null : pedido.id)}
-                  style={{ width: '100%', textAlign: 'left', display: 'flex', gap: 14, alignItems: 'center', flexWrap: 'wrap', cursor: 'none' }}
-                  aria-expanded={expandido}
-                >
-                  {pedido.orderNumber != null && (
-                    <span className="mono" style={{ fontSize: 13, fontWeight: 700, flexShrink: 0, color: 'var(--accent)' }}>
-                      #{pedido.orderNumber}
-                    </span>
-                  )}
-                  <span className="mono" style={{ fontSize: 13, fontWeight: 600, flexShrink: 0 }}>{pedido.reference}</span>
-                  <span className="status-pill" data-tone={TONO[pedido.status] ?? 'wait'}>{pedido.statusLabel}</span>
-                  {pedido.alerta && <span className="status-pill" data-tone="bad">Revisar</span>}
-                  {pedido.esPrueba && <span className="status-pill" data-tone="wait">Prueba</span>}
-                  <span className="ped-info" style={{ fontSize: 13, color: 'var(--fg-dim)', minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {pedido.cliente} · {pedido.destino}
-                  </span>
-                  <span className="mono ped-total" style={{ fontSize: 14, flexShrink: 0 }}>{formatCOP(pedido.total)}</span>
-                </button>
+function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahora: number; trabajando: boolean; accionar: Accionar }) {
+  const [formulario, setFormulario] = useState<'guia' | 'recogida' | null>(null);
+  const [todaLaBitacora, setTodaLaBitacora] = useState(false);
+  const envio = pedido.envio;
+  const deTransportadora = !pedido.esRecogerEnTienda && envio?.proveedor !== 'local';
+  const sePuedeCambiarGuia = pedido.pagoEstado === 'approved' && deTransportadora && envio?.status !== 'delivered';
+  const telefono = pedido.telefono.replace(/\D/g, '');
+  const bitacora = [...pedido.timeline].reverse();
 
-                {expandido && (
-                  <div style={{ marginTop: 20, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
-                    {pedido.alerta && (
-                      <div className="admin-alerta" role="alert" style={{ marginBottom: 16 }}>
-                        <b>Requiere revisión:</b> {pedido.alerta}
-                        <div style={{ marginTop: 10 }}>
-                          <button className="btn btn-primary btn-sm" disabled={trabajando} onClick={() => accionar(pedido, 'resolver-alerta')}>
-                            Ya lo revisé
-                          </button>
-                        </div>
-                      </div>
-                    )}
-                    <div className="admin-detalle">
-                      <Dato etiqueta="Referencia de pago" valor={pedido.pagoReferencia} mono />
-                      <Dato etiqueta="Método" valor={pedido.metodo} />
-                      <Dato etiqueta="Estado del pago" valor={pedido.pagoEstado} />
-                      <Dato etiqueta="Teléfono" valor={pedido.telefono} />
-                      <Dato etiqueta="Correo" valor={pedido.email} />
-                      <Dato etiqueta="Dirección" valor={`${pedido.direccion} — ${pedido.destino}`} />
-                      {pedido.declaradoEn && (
-                        <Dato etiqueta="Cliente reportó pago" valor={new Date(pedido.declaradoEn).toLocaleString('es-CO')} />
-                      )}
-                      {pedido.verificadoPor && <Dato etiqueta="Verificado por" valor={pedido.verificadoPor} />}
-                      {pedido.envio && (
-                        <>
-                          <Dato etiqueta="Guía" valor={`${pedido.envio.trackingNumber} · ${pedido.envio.carrier}`} mono />
-                          <Dato etiqueta="Estado del envío" valor={pedido.envio.statusLabel} />
-                          {pedido.envio.pickup && (
-                            <Dato
-                              etiqueta="Recogida agendada"
-                              valor={`#${pedido.envio.pickup.number} · ${pedido.envio.pickup.date} · ${pedido.envio.pickup.timeFrom}–${pedido.envio.pickup.timeTo}`}
-                              mono
-                            />
-                          )}
-                        </>
-                      )}
-                    </div>
+  const copiar = (texto: string) => navigator.clipboard?.writeText(texto).then(() => toast('Copiado'), () => toast('No se pudo copiar', 'bad'));
 
-                    {/* Solo aparece si la transportadora cobró distinto de lo
-                        cotizado al cliente — Envia no reserva tarifa entre
-                        cotizar y generar, así que el precio pudo moverse. */}
-                    {pedido.envio?.actualCost != null && (
-                      <div
-                        style={{
-                          marginTop: 16, padding: '12px 14px', borderRadius: 10,
-                          background: 'color-mix(in oklab, #f0b429 12%, var(--bg-elev))',
-                          border: '1px solid color-mix(in oklab, #f0b429 35%, transparent)',
-                          fontSize: 12.5, lineHeight: 1.5,
-                        }}
-                      >
-                        <strong>Costo de envío distinto al cotizado:</strong> se le mostró{' '}
-                        {formatCOP(pedido.envio.cost ?? 0)} al cliente, la transportadora cobró{' '}
-                        {formatCOP(pedido.envio.actualCost)}.
-                      </div>
-                    )}
-
-                    {/* Contra entrega: no se despacha solo. Primero se confirma con el cliente. */}
-                    {pedido.metodo === 'COD' && pedido.pagoEstado === 'approved' && !pedido.envio && (
-                      <div
-                        style={{
-                          marginTop: 16, padding: '12px 14px', borderRadius: 10,
-                          background: 'color-mix(in oklab, var(--accent) 10%, var(--bg-elev))',
-                          border: '1px solid color-mix(in oklab, var(--accent) 35%, transparent)',
-                          fontSize: 12.5, lineHeight: 1.55,
-                        }}
-                      >
-                        <strong>Contra entrega por confirmar.</strong> Escríbele al cliente para confirmar el pedido y la dirección;
-                        cobrarás {formatCOP(pedido.total)} en efectivo al entregar. Cuando confirme, pulsa «Confirmado: generar guía».{' '}
-                        <a
-                          href={`https://wa.me/${(() => { const d = pedido.telefono.replace(/\D/g, ''); return d.length === 10 ? '57' + d : d; })()}`}
-                          target="_blank"
-                          rel="noreferrer"
-                          style={{ color: 'var(--accent)', fontWeight: 600 }}
-                        >
-                          Abrir WhatsApp →
-                        </a>
-                      </div>
-                    )}
-
-                    <div style={{ marginTop: 20 }}>
-                      <div className="pay-field-label" style={{ marginBottom: 8 }}>Productos</div>
-                      {pedido.lineas.map((l, i) => (
-                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 13, marginBottom: 6 }}>
-                          <span style={{ minWidth: 0, color: 'var(--fg-dim)' }}>{l.name} ×{l.qty}</span>
-                          <span className="mono" style={{ flexShrink: 0 }}>{formatCOP(l.unitPrice * l.qty)}</span>
-                        </div>
-                      ))}
-                    </div>
-
-                    {/* --- acciones --- */}
-                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 24 }}>
-                      {(pedido.pagoEstado === 'in_review' || pedido.pagoEstado === 'pending') && (
-                        <button
-                          className="btn btn-primary btn-sm"
-                          disabled={trabajando}
-                          onClick={() => {
-                            if (
-                              confirm(
-                                `¿Confirmas que viste el abono de ${formatCOP(pedido.total)} con la referencia ${pedido.pagoReferencia} REFLEJADO EN LA CUENTA?\n\nUn comprobante enviado por el cliente no es suficiente. Al aceptar se genera la guía.`
-                              )
-                            ) {
-                              accionar(pedido, 'aprobar', { confirmoAbono: true });
-                            }
-                          }}
-                        >
-                          {trabajando ? 'Procesando…' : 'Aprobar pago y despachar'}
-                        </button>
-                      )}
-
-                      {pedido.pagoEstado !== 'approved' && (
-                        <>
-                          <button className="btn btn-ghost btn-sm" disabled={trabajando} onClick={() => accionar(pedido, 'reintentar-pago')}>
-                            Nueva referencia
-                          </button>
-                          <button
-                            className="btn btn-ghost btn-sm"
-                            disabled={trabajando}
-                            onClick={() => {
-                              const motivo = prompt('Motivo del rechazo:');
-                              if (motivo) accionar(pedido, 'rechazar', { motivo });
-                            }}
-                          >
-                            Rechazar
-                          </button>
-                        </>
-                      )}
-
-                      {pedido.pagoEstado === 'approved' && !pedido.envio && (
-                        <button className="btn btn-primary btn-sm" disabled={trabajando} onClick={() => accionar(pedido, 'reintentar-guia')}>
-                          {pedido.esRecogerEnTienda ? 'Marcar listo para recoger' : pedido.metodo === 'COD' ? 'Confirmado: generar guía' : 'Generar guía'}
-                        </button>
-                      )}
-
-                      {pedido.envio?.labelUrl && (
-                        <a className="btn btn-primary btn-sm" href={pedido.envio.labelUrl} target="_blank" rel="noopener noreferrer">
-                          Imprimir guía (PDF)
-                        </a>
-                      )}
-
-                      {pedido.envio?.puedeModificar && !pedido.envio.pickup && (
-                        <button
-                          className="btn btn-ghost btn-sm"
-                          disabled={trabajando}
-                          onClick={() => {
-                            const manana = new Date(Date.now() + 86_400_000);
-                            const porDefecto = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(manana);
-                            const fecha = prompt(
-                              `Agendar recogida a domicilio con ${pedido.envio?.carrier}.\n\nFecha (AAAA-MM-DD). La franja es de 9:00 a. m. a 5:00 p. m.\nSe agenda UNA recogida para todos los paquetes pendientes de esta transportadora y la transportadora la cobra aparte (se descuenta del saldo de Envía).`,
-                              porDefecto
-                            );
-                            if (fecha) accionar(pedido, 'agendar-recogida', { fecha: fecha.trim(), desde: 9, hasta: 17, confirmo: true });
-                          }}
-                        >
-                          Agendar recogida
-                        </button>
-                      )}
-
-                      {pedido.envio?.puedeModificar && (
-                        <button
-                          className="btn btn-ghost btn-sm"
-                          disabled={trabajando}
-                          onClick={() => {
-                            if (confirm(`¿Anular la guía ${pedido.envio?.trackingNumber} de ${pedido.envio?.carrier}? Solo se puede si la transportadora aún no recogió el paquete. Después podrás generar una guía nueva.`)) {
-                              accionar(pedido, 'anular-guia', { confirmo: true });
-                            }
-                          }}
-                        >
-                          Anular guía
-                        </button>
-                      )}
-
-                      {pedido.esRecogerEnTienda && pedido.envio && pedido.envio.statusLabel !== 'Recogido' && (
-                        <button className="btn btn-primary btn-sm" disabled={trabajando} onClick={() => accionar(pedido, 'marcar-recogido')}>
-                          Marcar recogido
-                        </button>
-                      )}
-
-                      {pedido.envio?.codAmount && !pedido.envio.codSettledAt && (
-                        <button className="btn btn-ghost btn-sm" disabled={trabajando} onClick={() => accionar(pedido, 'conciliar')}>
-                          Marcar recaudo girado
-                        </button>
-                      )}
-
-                      <a className="btn btn-ghost btn-sm" href={`/pedido/${pedido.reference}`} target="_blank" rel="noreferrer">
-                        Ver como el cliente
-                      </a>
-
-                      <button className="btn btn-ghost btn-sm" disabled={trabajando} onClick={() => accionar(pedido, pedido.esPrueba ? 'quitar-prueba' : 'marcar-prueba')}>
-                        {pedido.esPrueba ? 'No es prueba' : 'Marcar como prueba'}
-                      </button>
-
-                      {pedido.esPrueba && (
-                        <button
-                          className="btn btn-ghost btn-sm"
-                          style={{ color: '#ef4444', borderColor: '#ef4444' }}
-                          disabled={trabajando}
-                          onClick={() => {
-                            const guia = pedido.envio?.puedeModificar ? `\n\nOJO: tiene la guía ${pedido.envio.trackingNumber} sin recoger. Anúlala antes para que no la cobren.` : '';
-                            const pago = pedido.pagoEstado === 'approved' ? '\n\nFigura como PAGADO: elimínalo solo si ese dinero no es de un cliente.' : '';
-                            if (confirm(`¿Eliminar el pedido de prueba ${pedido.reference} (${formatCOP(pedido.total)})?${pago}${guia}\n\nDeja de aparecer en el panel y para el cliente.`)) {
-                              accionar(pedido, 'eliminar', { confirmo: true });
-                            }
-                          }}
-                        >
-                          Eliminar
-                        </button>
-                      )}
-                    </div>
-
-                    {pedido.timeline.length > 0 && (
-                      <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border)' }}>
-                        <div className="pay-field-label" style={{ marginBottom: 12 }}>Bitácora</div>
-                        {[...pedido.timeline].reverse().map((evento, i) => (
-                          <div key={i} className="timeline-item" data-done={i === 0 ? 'true' : 'false'}>
-                            <span className="timeline-dot" aria-hidden />
-                            <div style={{ minWidth: 0 }}>
-                              <div style={{ fontSize: 13, lineHeight: 1.45 }}>{evento.message}</div>
-                              <div className="mono" style={{ fontSize: 10.5, color: 'var(--fg-mute)', marginTop: 3 }}>
-                                {new Date(evento.at).toLocaleString('es-CO')} · {evento.actor}
-                              </div>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+  return (
+    <div className="ped-detalle">
+      {pedido.alerta && (
+        <div className="admin-alerta" role="alert">
+          <b>Requiere revisión:</b> {pedido.alerta}
+          <div style={{ marginTop: 10 }}>
+            <button className="adm-btn sm" disabled={trabajando} onClick={() => accionar(pedido, 'resolver-alerta')}>Ya lo revisé</button>
+          </div>
         </div>
-    </div>
-  );
-}
+      )}
 
-function Stat({ valor, etiqueta, destacado = false }: { valor: number; etiqueta: string; destacado?: boolean }) {
-  return (
-    <div className="admin-stat" data-destacado={destacado ? 'true' : 'false'}>
-      <div className="display" style={{ fontSize: 32, lineHeight: 1 }}>{valor}</div>
-      <div className="mono" style={{ fontSize: 10.5, color: 'var(--fg-dim)', marginTop: 8, letterSpacing: '0.06em', textTransform: 'uppercase' }}>
-        {etiqueta}
+      {pedido.metodo === 'COD' && pedido.pagoEstado === 'approved' && !envio && (
+        <div className="adm-alert">
+          <div><b>Contra entrega por confirmar.</b> Escríbele al cliente para confirmar el pedido y la dirección; cobrarás {formatCOP(pedido.total)} en efectivo al entregar. Cuando confirme, pulsa «Confirmado: generar guía».</div>
+        </div>
+      )}
+
+      {/* ---------- acciones del paso actual ---------- */}
+      <div className="adm-row">
+        {(pedido.pagoEstado === 'in_review' || pedido.pagoEstado === 'pending') && (
+          <button
+            className="adm-btn"
+            disabled={trabajando}
+            onClick={() => {
+              if (confirm(`¿Confirmas que viste el abono de ${formatCOP(pedido.total)} con la referencia ${pedido.pagoReferencia} REFLEJADO EN LA CUENTA?\n\nUn comprobante enviado por el cliente no es suficiente. Al aceptar se genera la guía.`)) {
+                accionar(pedido, 'aprobar', { confirmoAbono: true }, 'Pago aprobado');
+              }
+            }}
+          >
+            {trabajando ? 'Procesando…' : 'Aprobar pago y despachar'}
+          </button>
+        )}
+        {pedido.pagoEstado === 'approved' && !envio && (
+          <button className="adm-btn" disabled={trabajando} onClick={() => accionar(pedido, 'reintentar-guia')}>
+            {pedido.esRecogerEnTienda ? 'Marcar listo para recoger' : pedido.metodo === 'COD' ? 'Confirmado: generar guía' : 'Generar guía'}
+          </button>
+        )}
+        {envio?.labelUrl && !envio.anulada && (
+          <a className="adm-btn" href={envio.labelUrl} target="_blank" rel="noopener noreferrer">Imprimir guía (PDF)</a>
+        )}
+        {envio?.puedeModificar && !envio.pickup && (
+          <button className="adm-btn ghost" disabled={trabajando} onClick={() => setFormulario(formulario === 'recogida' ? null : 'recogida')}>Agendar recogida</button>
+        )}
+        {pedido.esRecogerEnTienda && envio && envio.statusLabel !== 'Recogido' && (
+          <button className="adm-btn" disabled={trabajando} onClick={() => accionar(pedido, 'marcar-recogido')}>Marcar recogido</button>
+        )}
+        {envio?.codAmount && !envio.codSettledAt && (
+          <button className="adm-btn ghost" disabled={trabajando} onClick={() => accionar(pedido, 'conciliar')}>Marcar recaudo girado</button>
+        )}
+        {sePuedeCambiarGuia && (
+          <button className={`adm-btn ${envio?.anulada ? '' : 'line'}`} disabled={trabajando} onClick={() => setFormulario(formulario === 'guia' ? null : 'guia')}>
+            {envio ? 'Cambiar guía' : 'Registrar guía hecha en Envía'}
+          </button>
+        )}
+        {telefono && (
+          <a className="adm-btn line" href={`https://wa.me/${telefono.length === 10 ? '57' + telefono : telefono}`} target="_blank" rel="noreferrer">WhatsApp al cliente</a>
+        )}
+      </div>
+
+      {formulario === 'recogida' && envio && <FormRecogida carrier={envio.carrier} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (fecha) => { if (await accionar(pedido, 'agendar-recogida', { fecha, desde: 9, hasta: 17, confirmo: true }, 'Recogida agendada')) setFormulario(null); }} />}
+      {formulario === 'guia' && <FormGuia pedido={pedido} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'cambiar-guia', datos, 'Guía registrada')) setFormulario(null); }} />}
+
+      <div className="ped-columnas">
+        {envio && (
+          <section>
+            <h3>Envío</h3>
+            {deTransportadora ? (
+              <>
+                <p className="ped-guia">
+                  <span className={envio.anulada ? 'adm-strike' : undefined}>{envio.trackingNumber}</span> · {envio.carrier}
+                  {!envio.anulada && <button className="adm-link" onClick={() => copiar(envio.trackingNumber)}>Copiar</button>}
+                </p>
+                <p>{envio.statusLabel}{envio.ultimo && !envio.ultimo.description.startsWith('Guía generada') ? ` — ${envio.ultimo.description}` : ''}</p>
+                <p className="adm-hint">
+                  {envio.consultadaAt ? `Consultado a la transportadora ${hace(envio.consultadaAt, ahora)}.` : 'Aún no se ha consultado a la transportadora.'}{' '}
+                  {envio.status !== 'delivered' && !envio.anulada && <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'actualizar-envio', {}, 'Estado consultado')}>Consultar ahora</button>}
+                </p>
+                {envio.pickup && (
+                  <p>Recogida <b>{envio.pickup.number}</b>{envio.pickup.date ? ` · ${envio.pickup.date} · ${envio.pickup.timeFrom}–${envio.pickup.timeTo}` : ''}</p>
+                )}
+              </>
+            ) : (
+              <p>{envio.carrier} · {envio.statusLabel}</p>
+            )}
+            {envio.actualCost != null && (
+              <p className="adm-hint">Al cliente se le cobró {formatCOP(envio.cost ?? 0)} de envío y la transportadora cobró {formatCOP(envio.actualCost)}.</p>
+            )}
+            {envio.puedeModificar && (
+              <button
+                className="adm-link ped-peligro"
+                disabled={trabajando}
+                onClick={() => {
+                  if (confirm(`¿Anular la guía ${envio.trackingNumber} de ${envio.carrier}? Solo se puede si la transportadora aún no recogió el paquete. Después podrás generar una guía nueva.`)) accionar(pedido, 'anular-guia', { confirmo: true }, 'Guía anulada');
+                }}
+              >
+                Anular guía
+              </button>
+            )}
+          </section>
+        )}
+        <section>
+          <h3>Entregar a</h3>
+          <p>{pedido.cliente}</p>
+          <p>{pedido.direccion} — {pedido.destino}</p>
+          <p>{pedido.telefono} · {pedido.email}</p>
+        </section>
+        <section>
+          <h3>Productos</h3>
+          {pedido.lineas.map((l, i) => (
+            <p key={i} className="ped-producto"><span>{l.name} ×{l.qty}</span><span className="adm-money">{formatCOP(l.unitPrice * l.qty)}</span></p>
+          ))}
+          <p className="ped-producto"><span>Envío</span><span className="adm-money">{formatCOP(pedido.shippingCost)}</span></p>
+        </section>
+        <section>
+          <h3>Pago</h3>
+          <p>{pedido.metodo} · {pedido.pagoEstado}</p>
+          <p className="adm-hint">Referencia {pedido.pagoReferencia}</p>
+          {pedido.declaradoEn && <p className="adm-hint">El cliente avisó: {fechaHora(pedido.declaradoEn)}</p>}
+          {pedido.verificadoPor && <p className="adm-hint">Verificado por {pedido.verificadoPor}</p>}
+        </section>
+      </div>
+
+      {bitacora.length > 0 && (
+        <section className="ped-bitacora">
+          <h3>Historia del pedido</h3>
+          {(todaLaBitacora ? bitacora : bitacora.slice(0, 4)).map((e, i) => (
+            <p key={i}><span className="adm-hint">{fechaHora(e.at)}</span> {e.message}</p>
+          ))}
+          {bitacora.length > 4 && <button className="adm-link" onClick={() => setTodaLaBitacora(!todaLaBitacora)}>{todaLaBitacora ? 'Ver menos' : `Ver todo (${bitacora.length})`}</button>}
+        </section>
+      )}
+
+      <div className="adm-row ped-otros">
+        <a className="adm-link" href={`/pedido/${pedido.reference}`} target="_blank" rel="noreferrer">Ver como el cliente</a>
+        {pedido.pagoEstado !== 'approved' && (
+          <>
+            <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'reintentar-pago')}>Nueva referencia de pago</button>
+            <button className="adm-link ped-peligro" disabled={trabajando} onClick={() => { const motivo = prompt('Motivo del rechazo:'); if (motivo) accionar(pedido, 'rechazar', { motivo }); }}>Rechazar</button>
+          </>
+        )}
+        <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, pedido.esPrueba ? 'quitar-prueba' : 'marcar-prueba')}>{pedido.esPrueba ? 'No es prueba' : 'Marcar como prueba'}</button>
+        {pedido.esPrueba && (
+          <button
+            className="adm-link ped-peligro"
+            disabled={trabajando}
+            onClick={() => {
+              const guia = envio?.puedeModificar ? `\n\nOJO: tiene la guía ${envio.trackingNumber} sin recoger. Anúlala antes para que no la cobren.` : '';
+              const pago = pedido.pagoEstado === 'approved' ? '\n\nFigura como PAGADO: elimínalo solo si ese dinero no es de un cliente.' : '';
+              if (confirm(`¿Eliminar el pedido de prueba ${pedido.reference} (${formatCOP(pedido.total)})?${pago}${guia}\n\nDeja de aparecer en el panel y para el cliente.`)) accionar(pedido, 'eliminar', { confirmo: true });
+            }}
+          >
+            Eliminar
+          </button>
+        )}
       </div>
     </div>
   );
 }
 
-function Dato({ etiqueta, valor, mono = false }: { etiqueta: string; valor: string; mono?: boolean }) {
+function fechaHora(iso: string) {
+  return new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+function FormRecogida({ carrier, trabajando, cancelar, enviar }: { carrier: string; trabajando: boolean; cancelar: () => void; enviar: (fecha: string) => void }) {
+  const dia = (mas: number) => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date(Date.now() + mas * 86_400_000));
+  const [fecha, setFecha] = useState(dia(1));
   return (
-    <div style={{ minWidth: 0 }}>
-      <div className="pay-field-label">{etiqueta}</div>
-      <div className={mono ? 'mono' : undefined} style={{ fontSize: 13.5, wordBreak: 'break-word', lineHeight: 1.45 }}>
-        {valor}
+    <form className="ped-form" onSubmit={(e) => { e.preventDefault(); enviar(fecha); }}>
+      <p><b>Recogida a domicilio con {carrier}</b></p>
+      <p className="adm-hint">Entre 9:00 a. m. y 5:00 p. m. Se pide una sola recogida para todos los paquetes pendientes de esta transportadora; si tiene tarifa, se descuenta del saldo de Envía.</p>
+      <div className="adm-row">
+        <input className="adm-input" type="date" value={fecha} min={dia(0)} max={dia(14)} onChange={(e) => setFecha(e.target.value)} required aria-label="Fecha de recogida" />
+        <button className="adm-btn" type="submit" disabled={trabajando}>{trabajando ? 'Agendando…' : 'Agendar'}</button>
+        <button className="adm-btn line" type="button" onClick={cancelar}>Cancelar</button>
       </div>
-    </div>
+    </form>
+  );
+}
+
+function FormGuia({ pedido, trabajando, cancelar, enviar }: { pedido: Pedido; trabajando: boolean; cancelar: () => void; enviar: (datos: Record<string, unknown>) => void }) {
+  const inicial = pedido.envio?.carrierCode ?? '';
+  const [guia, setGuia] = useState('');
+  const [transportadora, setTransportadora] = useState(inicial in TRANSPORTADORAS_GUIA ? inicial : 'coordinadora');
+  const [recogida, setRecogida] = useState('');
+  const [avisar, setAvisar] = useState(true);
+  return (
+    <form className="ped-form" onSubmit={(e) => { e.preventDefault(); enviar({ guia, transportadora, recogida, avisarCliente: avisar }); }}>
+      <p><b>Registrar una guía hecha directamente en Envía</b></p>
+      <p className="adm-hint">
+        Úsalo si creaste la guía en la página de Envía. No compra ni anula nada: solo hace que este pedido muestre y siga el número correcto.
+        {pedido.envio ? ` La guía ${pedido.envio.trackingNumber} queda en el historial.` : ''}
+      </p>
+      <div className="ped-campos">
+        <label className="adm-field"><span className="adm-label">Número de guía</span><input className="adm-input" value={guia} onChange={(e) => setGuia(e.target.value)} required minLength={6} maxLength={40} inputMode="numeric" autoComplete="off" /></label>
+        <label className="adm-field"><span className="adm-label">Transportadora</span>
+          <select className="adm-select" value={transportadora} onChange={(e) => setTransportadora(e.target.value)}>
+            {Object.entries(TRANSPORTADORAS_GUIA).map(([codigo, nombre]) => <option key={codigo} value={codigo}>{nombre}</option>)}
+          </select>
+        </label>
+        <label className="adm-field"><span className="adm-label">No. de recogida (si ya la pediste)</span><input className="adm-input" value={recogida} onChange={(e) => setRecogida(e.target.value)} maxLength={40} autoComplete="off" /></label>
+      </div>
+      <label className="ped-check"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} /> Enviar al cliente un correo con el número nuevo</label>
+      <div className="adm-row">
+        <button className="adm-btn" type="submit" disabled={trabajando}>{trabajando ? 'Guardando…' : 'Guardar guía'}</button>
+        <button className="adm-btn line" type="button" onClick={cancelar}>Cancelar</button>
+      </div>
+    </form>
   );
 }

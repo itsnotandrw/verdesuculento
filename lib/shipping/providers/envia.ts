@@ -44,7 +44,7 @@ import {
   type ShippingAddress,
   type ShippingQuote,
   type ShippingWebhookEvent,
-  type TrackingEvent,
+  type TrackingEvent, type EstadoGuia,
 } from '../types';
 import { pesoFacturableKg, zonaDe } from '../zonas';
 import { armarPaquete } from '../paquete';
@@ -64,9 +64,9 @@ const ESTADOS: Record<string, ShipmentStatus> = {
   created: 'created',
   pending: 'created',
   'picked up': 'picked_up',
-  'out for pickup': 'picked_up',
+  // El mensajero va en camino a recoger: el paquete sigue en el vivero.
+  'out for pickup': 'created',
   shipped: 'in_transit',
-  information: 'in_transit',
   redirected: 'in_transit',
   'partially shipped': 'in_transit',
   'out for delivery': 'out_for_delivery',
@@ -826,6 +826,15 @@ export const enviaProvider: ShippingProvider = {
   },
 
   async track(trackingNumber: string): Promise<TrackingEvent[]> {
+    return (await this.consultar!(trackingNumber)).eventos;
+  },
+
+  /**
+   * El estado general del envío (`status`) manda. Los textos de los eventos de cada transportadora son libres
+   * («En Posesion Del Remitente») y uno desconocido NUNCA significa «en tránsito»: antes sí, y un paquete sin recoger
+   * quedaba «En camino» y sin poder agendar recogida.
+   */
+  async consultar(trackingNumber: string): Promise<EstadoGuia> {
     // POST /ship/generaltrack/ (minúsculas, no /generalTracking/{numero} como
     // GET) con un array de guías en el body — probado en sandbox. Acepta
     // varias guías a la vez, aunque aquí siempre se manda una.
@@ -840,27 +849,31 @@ export const enviaProvider: ShippingProvider = {
       }>
     >('/ship/generaltrack/', { trackingNumbers: [trackingNumber] });
 
-    if (!envio) return [];
+    if (!envio) return { anulada: false, eventos: [] };
+
+    const bruto = (envio.status ?? '').trim().toLowerCase();
+    const anulada = bruto === 'canceled' || bruto === 'cancelled';
+    const estado = anulada ? undefined : ESTADOS[bruto];
 
     // Recién creada, `eventHistory` viene vacío: la transportadora todavía no
     // ha escaneado el paquete. Se sintetiza al menos el evento de creación con
     // el estado actual, para que el cliente no vea la guía como si no existiera.
-    if (!envio.eventHistory?.length) {
-      return [
-        {
-          status: ESTADOS[(envio.status ?? '').toLowerCase()] ?? 'created',
-          description: envio.status ?? 'Guía generada',
-          occurredAt: envio.shippedAt ?? envio.createdAt ?? new Date().toISOString(),
-        },
-      ];
-    }
+    const eventos = envio.eventHistory?.length
+      ? envio.eventHistory.map((evento) => ({
+          status: ESTADOS[(evento.status ?? '').toLowerCase()] ?? estado ?? ('created' as ShipmentStatus),
+          description: evento.description ?? evento.status ?? 'Actualización de la transportadora',
+          occurredAt: evento.date ?? new Date().toISOString(),
+          location: evento.location,
+        }))
+      : [
+          {
+            status: estado ?? ('created' as ShipmentStatus),
+            description: envio.status ?? 'Guía generada',
+            occurredAt: envio.shippedAt ?? envio.createdAt ?? new Date().toISOString(),
+          },
+        ];
 
-    return envio.eventHistory.map((evento) => ({
-      status: ESTADOS[(evento.status ?? '').toLowerCase()] ?? 'in_transit',
-      description: evento.description ?? evento.status ?? 'Actualización de la transportadora',
-      occurredAt: evento.date ?? new Date().toISOString(),
-      location: evento.location,
-    }));
+    return { estado, anulada, eventos };
   },
 
   /**
@@ -926,10 +939,14 @@ export const enviaProvider: ShippingProvider = {
     const datos = cuerpo.data;
     if (!datos?.tracking_number || !datos.status) return null;
 
+    // Un estado que no conocemos (o una cancelación) no se aplica por webhook: lo resuelve la consulta directa.
+    const estado = ESTADOS[datos.status.toLowerCase()];
+    if (!estado || /^cancell?ed$/i.test(datos.status)) return null;
+
     return {
       eventId: headers['x-webhook-id'] || `${datos.tracking_number}:${datos.status}:${cuerpo.created_at ?? ''}`,
       trackingNumber: datos.tracking_number,
-      status: ESTADOS[datos.status.toLowerCase()] ?? 'in_transit',
+      status: estado,
       description: `${datos.status}${datos.carrier_name ? ` · ${datos.carrier_name}` : ''}`,
       occurredAt: cuerpo.created_at ?? new Date().toISOString(),
     };

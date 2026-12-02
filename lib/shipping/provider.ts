@@ -6,6 +6,7 @@ import type {
   CodCoverage,
   CreateShipmentInput,
   CreatedShipment,
+  EstadoGuia,
   QuoteRequest,
   ShippingAddress,
   ShippingQuote,
@@ -45,6 +46,9 @@ export interface ShippingProvider {
 
   /** Historial de estados de una guía. */
   track(trackingNumber: string): Promise<TrackingEvent[]>;
+
+  /** Estado actual de la guía según el proveedor. Opcional: sin él se deduce del historial. */
+  consultar?(trackingNumber: string): Promise<EstadoGuia>;
 
   /**
    * Valida la firma del webhook y lo traduce al modelo interno.

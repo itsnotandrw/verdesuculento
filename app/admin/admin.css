@@ -337,9 +337,6 @@
   .adm-toast { min-width: 0; max-width: none; }
   .adm-menu { max-width: calc(100vw - 24px); }
 
-  /* Pedidos: número + estado arriba, cliente en su propia línea, total a la derecha */
-  .ped-row .ped-info { flex: 1 1 100% !important; order: 5; min-width: 100% !important; white-space: normal !important; overflow: visible !important; line-height: 1.35; }
-  .ped-row .ped-total { order: 6; margin-left: auto; font-size: 15px !important; }
   .adm .pay-panel { padding: 14px !important; }
   .adm-cal { gap: 3px; padding: 0 10px 14px; }
   .adm-task { padding: 14px; }
@@ -409,3 +406,57 @@
 .adm-salud-fila > .adm-badge { justify-self: start; }
 .adm-salud-fila p { margin: 3px 0 0; }
 @media (max-width: 700px) { .adm-salud-fila { grid-template-columns: minmax(0, 1fr); gap: 8px; } .adm-salud-fila > .adm-btn { justify-self: start; } }
+
+/* ── Bandeja de pedidos ───────────────────────────────────── */
+.ped-vivo { display: flex; align-items: center; gap: 8px; color: var(--a-mute); font-size: 13px; margin-top: 4px; }
+.ped-punto { width: 8px; height: 8px; border-radius: 50%; background: var(--a-accent); animation: pedlate 2s ease-in-out infinite; }
+.ped-vivo[data-error='true'] { color: var(--a-bad); }
+.ped-vivo[data-error='true'] .ped-punto { background: var(--a-bad); animation: none; }
+@keyframes pedlate { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .ped-punto { animation: none; } }
+.ped-barra { display: flex; gap: 12px; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.ped-barra .adm-chip b { font-weight: 700; opacity: .65; }
+.ped-barra .adm-chip[data-urge='true'] b { opacity: 1; background: var(--a-warn); color: #fff; border-radius: 9px; padding: 0 6px; font-size: 11.5px; }
+.ped-buscar { max-width: 340px; }
+.ped-card { overflow: hidden; border-left: 4px solid var(--a-line); }
+.ped-card[data-tono='ok'] { border-left-color: var(--a-accent); }
+.ped-card[data-tono='warn'] { border-left-color: var(--a-warn); }
+.ped-card[data-tono='bad'] { border-left-color: var(--a-bad); }
+.ped-card[data-tono='info'] { border-left-color: var(--a-info); }
+.ped-card[data-nuevo='true'] { box-shadow: 0 0 0 2px var(--a-info); }
+.ped-cabeza { display: grid; gap: 8px; width: 100%; text-align: left; padding: 16px 18px; border: 0; background: none; color: inherit; font: inherit; }
+.ped-cabeza:hover { background: var(--a-card-2); }
+.ped-linea { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ped-num { color: var(--a-accent); }
+.ped-ref { font-weight: 600; }
+.ped-total { margin-left: auto; font-size: 15px; }
+.ped-quien { color: var(--a-mute); font-size: 13px; }
+.ped-pasos { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 4px; max-width: 560px; }
+.ped-pasos span { border-top: 4px solid var(--a-line); padding-top: 4px; font-size: 11.5px; color: var(--a-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ped-pasos span[data-hecho='true'] { border-top-color: var(--a-accent); color: var(--a-mute); }
+.ped-pasos span[data-actual='true'] { border-top-color: var(--a-warn); color: var(--a-ink); font-weight: 700; }
+.ped-sigue { font-size: 13.5px; line-height: 1.4; }
+.ped-detalle { display: grid; gap: 18px; padding: 16px 18px 18px; border-top: 1px solid var(--a-line); }
+.ped-columnas { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 18px; }
+.ped-detalle section { min-width: 0; display: grid; gap: 4px; align-content: start; justify-items: start; overflow-wrap: anywhere; font-size: 13.5px; }
+.ped-detalle h3 { font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--a-faint); font-weight: 700; margin-bottom: 4px; }
+.ped-guia { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; font-weight: 600; }
+.ped-detalle .ped-producto { display: flex; justify-content: space-between; gap: 12px; width: 100%; }
+.ped-producto .adm-money { flex: none; white-space: nowrap; overflow-wrap: normal; }
+.ped-bitacora p { margin: 0; }
+.ped-otros { gap: 18px; border-top: 1px solid var(--a-line); padding-top: 14px; }
+.ped-peligro { color: var(--a-bad); }
+.ped-form { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--a-line); border-radius: var(--a-r); background: var(--a-card-2); }
+.ped-form .adm-input[type='date'] { max-width: 200px; }
+.ped-campos { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.ped-check { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+.ped-operador { display: grid; gap: 6px; max-width: 320px; margin-top: 28px; font-size: 12.5px; color: var(--a-mute); }
+@media (max-width: 700px) {
+  .ped-barra .adm-chips { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; scrollbar-width: none; }
+  .ped-barra .adm-chip { flex: none; }
+  .ped-buscar { max-width: none; }
+  .ped-cabeza, .ped-detalle { padding-left: 14px; padding-right: 14px; }
+  .ped-total { margin-left: 0; width: 100%; }
+  .ped-pasos span { font-size: 10px; }
+  .ped-detalle > .adm-row:first-of-type .adm-btn { flex: 1 1 100%; }
+}

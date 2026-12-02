@@ -7,12 +7,14 @@
  * que poder reconstruir qué pasó.
  *
  * Acciones: aprobar | rechazar | reintentar-pago | reintentar-guia | conciliar | anular-guia | agendar-recogida |
- *           marcar-prueba | quitar-prueba | eliminar (solo pedidos marcados como prueba)
+ *           cambiar-guia | actualizar-envio | marcar-prueba | quitar-prueba | eliminar (solo pedidos marcados como prueba)
  */
 
 import { ValidationError, autorizarAdmin, cuerpo, fail, fallo, ok, texto } from '@/lib/api';
 import {
+  actualizarSeguimiento,
   agendarRecogida,
+  cambiarGuia,
   anularGuia,
   OrderError,
   aprobarPago,
@@ -27,10 +29,11 @@ import {
 import { orders, registrar } from '@/lib/orders/store';
 import { etiquetaEstadoPedido } from '@/lib/orders/types';
 import { CancelNotSupportedError } from '@/lib/shipping/types';
+import { TRANSPORTADORAS_GUIA } from '@/lib/shipping/constants';
 
 export const dynamic = 'force-dynamic';
 
-const ACCIONES = ['aprobar', 'rechazar', 'reintentar-pago', 'reintentar-guia', 'conciliar', 'marcar-recogido', 'resolver-alerta', 'anular-guia', 'agendar-recogida', 'marcar-prueba', 'quitar-prueba', 'eliminar'] as const;
+const ACCIONES = ['aprobar', 'rechazar', 'reintentar-pago', 'reintentar-guia', 'conciliar', 'marcar-recogido', 'resolver-alerta', 'anular-guia', 'agendar-recogida', 'cambiar-guia', 'actualizar-envio', 'marcar-prueba', 'quitar-prueba', 'eliminar'] as const;
 type Accion = (typeof ACCIONES)[number];
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
@@ -126,6 +129,27 @@ export async function POST(request: Request, { params }: { params: { id: string 
         resultado = recogida.order;
         break;
       }
+
+      case 'cambiar-guia': {
+        const trackingNumber = texto(body.guia, 'el número de guía', { max: 40 }).replace(/\s+/g, '');
+        if (!/^[A-Za-z0-9-]{6,40}$/.test(trackingNumber)) return fail('El número de guía solo puede tener letras, números y guiones (mínimo 6).', 422);
+        const carrierCode = texto(body.transportadora, 'la transportadora', { max: 30 });
+        const carrier = TRANSPORTADORAS_GUIA[carrierCode];
+        if (!carrier) return fail('Elige una transportadora de la lista.', 422);
+        const recogida = texto(body.recogida, 'la recogida', { max: 40, requerido: false }) || undefined;
+        resultado = await cambiarGuia(pedido.id, quien, { trackingNumber, carrierCode, carrier, recogida, avisarCliente: body.avisarCliente === true });
+        break;
+      }
+
+      case 'actualizar-envio':
+        try {
+          await actualizarSeguimiento(pedido);
+        } catch (error) {
+          console.warn('[admin] consulta de guía falló:', error);
+          return fail('La transportadora no respondió. Intenta en un momento.', 502);
+        }
+        resultado = await orders.byId(pedido.id);
+        break;
 
       case 'marcar-recogido':
         if (pedido.shipment?.provider !== 'pickup') {
