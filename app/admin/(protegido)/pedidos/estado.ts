@@ -84,7 +84,9 @@ export function hace(iso: string, ahora: number): string {
 /** Pasos de un pedido que va por transportadora o mensajería. `actual` = el que falta por cumplirse. */
 export function pasos(p: Pedido): { etiquetas: string[]; actual: number } | null {
   if (cerrado(p)) return null;
-  const etiquetas = p.esRecogerEnTienda ? ['Pago', 'Listo', 'Recogido'] : ['Pago', 'Guía', 'Recogido', 'En camino', 'Entregado'];
+  // En contra entrega el primer paso no es un pago: se cobra al entregar.
+  const primero = p.metodo === 'COD' ? 'Pedido' : 'Pago';
+  const etiquetas = p.esRecogerEnTienda ? [primero, 'Listo', 'Recogido'] : [primero, 'Guía', 'Recogido', 'En camino', 'Entregado'];
   const s = p.envio?.status;
   if (p.status === 'delivered') return { etiquetas, actual: etiquetas.length };
   if (p.pagoEstado !== 'approved' && !p.envio) return { etiquetas, actual: 0 };
@@ -102,6 +104,8 @@ export function situacion(p: Pedido, ahora: number): { tono: Tono; titulo: strin
   if (p.status === 'payment_in_review') return { tono: 'warn', titulo: 'Verifica el abono', detalle: `y aprueba el pago (referencia ${p.pagoReferencia}).` };
   if (p.status === 'awaiting_payment') return { tono: '', titulo: 'Esperando el pago', detalle: 'del cliente.' };
   if (p.status === 'delivered') return { tono: 'ok', titulo: 'Entregado.', detalle: e?.codAmount && !e.codSettledAt ? 'Falta que llegue el giro del recaudo.' : 'Todo listo.' };
+  // Contra entrega: nunca se despacha sin hablar antes con quien pidió.
+  if (!e && p.metodo === 'COD' && !p.esRecogerEnTienda) return { tono: 'warn', titulo: 'Confirma por WhatsApp', detalle: 'el pedido y la dirección; después genera la guía.' };
   if (!e) return { tono: 'warn', titulo: p.esRecogerEnTienda ? 'Prepara el pedido' : 'Genera la guía', detalle: 'para despachar.' };
   if (p.esRecogerEnTienda) return { tono: 'info', titulo: 'Espera al cliente', detalle: 'y márcalo cuando recoja.' };
   if (e.status === 'incident') return { tono: 'bad', titulo: 'Novedad en el envío:', detalle: e.ultimo?.description ?? 'habla con la transportadora.' };
