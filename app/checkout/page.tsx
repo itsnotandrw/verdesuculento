@@ -17,6 +17,7 @@ import { tokenRecaptcha } from '@/lib/recaptcha-cliente';
 import AvisoRecaptcha from '@/components/AvisoRecaptcha';
 import BotonCatalogo from '@/components/BotonCatalogo';
 import { anotarPedidoPorMedir, conversionAds } from '@/lib/google-ads';
+import { leerAtribucion, metaIniciarPago } from '@/lib/meta-pixel';
 import AvisoPedidoPendiente from '@/components/AvisoPedidoPendiente';
 import ConfianzaCompra from '@/components/ConfianzaCompra';
 import { CLAVE_ENLACE, VIGENCIA_ENLACE_MS } from '@/lib/enlace-compra';
@@ -99,6 +100,16 @@ function vinoPorEnlace() {
   try { return Date.now() - Number(localStorage.getItem(CLAVE_ENLACE) ?? 0) < VIGENCIA_ENLACE_MS; } catch { return false; }
 }
 
+/** La única opción de «Recoger en tienda»: no depende del destino ni de ninguna transportadora. */
+const opcionRecoger = (): Quote => ({
+  id: RECOGER_TIENDA_QUOTE_ID,
+  carrier: 'Recoger en tienda',
+  service: `${DIRECCION_RECOGIDA.direccion}, ${DIRECCION_RECOGIDA.ciudad}`,
+  cost: 0,
+  listCost: 0,
+  etaLabel: 'Te avisamos por WhatsApp/correo cuando esté listo',
+});
+
 export default function CheckoutPage() {
   const router = useRouter();
   const { items, subtotal, count, clear, couponCode, anotarPendiente } = useCart();
@@ -160,7 +171,8 @@ export default function CheckoutPage() {
       sessionStorage.setItem('verde-pago-medido', '1');
     } catch { /* sin almacenamiento: se mide igual */ }
     conversionAds('pago', subtotal);
-  }, [subtotal]);
+    void metaIniciarPago(items.map((i) => ({ id: i.product.id, qty: i.qty, price: i.product.price })));
+  }, [subtotal]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // El desplegable guarda el municipio elegido, o el centinela "Otro
   // municipio…" si el cliente no lo encontró en la lista. La ciudad real a
@@ -174,14 +186,7 @@ export default function CheckoutPage() {
     // Recoger en tienda no depende del destino ni de ninguna transportadora:
     // es una sola opción fija, gratis, siempre disponible.
     if (modoEntrega === 'recoger') {
-      setQuotes([{
-        id: RECOGER_TIENDA_QUOTE_ID,
-        carrier: 'Recoger en tienda',
-        service: `${DIRECCION_RECOGIDA.direccion}, ${DIRECCION_RECOGIDA.ciudad}`,
-        cost: 0,
-        listCost: 0,
-        etaLabel: 'Te avisamos por WhatsApp/correo cuando esté listo',
-      }]);
+      setQuotes([opcionRecoger()]);
       setQuoteId(RECOGER_TIENDA_QUOTE_ID);
       setCodDisponible(false);
       setCodOpciones({});
@@ -240,6 +245,7 @@ export default function CheckoutPage() {
       });
 
       const datos = await respuesta.json();
+      if (idCotizacion !== cotizacionActual.current) return; // llegó tarde: el cliente ya cambió de opción
       if (!respuesta.ok) throw new Error(datos.error ?? 'No pudimos cotizar el envío.');
 
       setQuotes(datos.quotes ?? []);
@@ -254,13 +260,35 @@ export default function CheckoutPage() {
           : ((datos.quotes?.find((q: Quote) => !q.costLabel) ?? datos.quotes?.[0])?.id ?? null)
       );
     } catch (error) {
+      if (idCotizacion !== cotizacionActual.current) return;
       setQuotes([]);
       setQuoteId(null);
       setErrorEnvio(error instanceof Error ? error.message : 'No pudimos cotizar el envío.');
     } finally {
-      setCotizando(false);
+      if (idCotizacion === cotizacionActual.current) setCotizando(false);
     }
   }, [modoEntrega, form.departamento, ciudadEfectiva, form.codigoPostal, items]);
+
+  // Cambiar entre domicilio y recoger en tienda se refleja AL INSTANTE: sin esto, durante la espera de la cotización
+  // (y mientras llega) seguían a la vista las opciones del modo anterior, y parecía que las transportadoras salían en «recoger».
+  const elegirModo = (modo: 'domicilio' | 'recoger') => {
+    if (modo === modoEntrega) return;
+    cotizacionActual.current++; // cualquier cotización en camino deja de valer
+    setModoEntrega(modo);
+    setCodOpciones({});
+    setCodDisponible(false);
+    setErrorEnvio(null);
+    if (modo === 'recoger') {
+      setQuotes([opcionRecoger()]);
+      setQuoteId(RECOGER_TIENDA_QUOTE_ID);
+      setCotizando(false);
+    } else {
+      setQuotes([]);
+      setQuoteId(null);
+      // Con destino ya elegido se muestra «Cotizando…» desde el primer instante, en vez de una lista vacía o la de recoger.
+      setCotizando(Boolean(form.departamento.trim() && ciudadEfectiva.trim() && items.length > 0));
+    }
+  };
 
   // Se espera a que el cliente termine de escribir "Otro municipio" antes de
   // cotizar; elegir de la lista ya no necesita esperar nada, pero el mismo
@@ -383,6 +411,8 @@ export default function CheckoutPage() {
           recaptchaToken,
           autorizaDatos: true,
           porEnlace: vinoPorEnlace(),
+          // Identificadores de Meta para contar la compra en la API de conversiones; null si rechazó las cookies.
+          atribucion: leerAtribucion(),
           ...datosEnvio,
           ...partirNombre(nombreCompleto),
           ...direccionFinal,
@@ -531,14 +561,14 @@ export default function CheckoutPage() {
                 <button
                   type="button"
                   className={`chip ${modoEntrega === 'domicilio' ? 'active' : ''}`}
-                  onClick={() => setModoEntrega('domicilio')}
+                  onClick={() => elegirModo('domicilio')}
                 >
                   Envío a domicilio
                 </button>
                 <button
                   type="button"
                   className={`chip ${modoEntrega === 'recoger' ? 'active' : ''}`}
-                  onClick={() => setModoEntrega('recoger')}
+                  onClick={() => elegirModo('recoger')}
                 >
                   Recoger en tienda — gratis
                 </button>

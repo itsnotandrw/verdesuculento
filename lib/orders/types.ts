@@ -211,6 +211,13 @@ export interface Order {
   reservaDevuelta?: boolean;
   /** Se pagó cuando ya no quedaban unidades: la guía no se genera sola, la decide una persona. */
   sinExistencias?: boolean;
+  /**
+   * Identificadores del navegador para contar la compra en la API de conversiones de Meta. Solo existe si quien compró
+   * no rechazó las cookies de anuncios; sin esto no se envía nada de esa persona a Meta.
+   */
+  atribucion?: { fbp?: string; fbc?: string; ip?: string; userAgent?: string };
+  /** Cuándo se envió la compra a Meta (para no enviarla dos veces). */
+  metaCompraEnviada?: string;
 }
 
 export interface CreateOrderInput {

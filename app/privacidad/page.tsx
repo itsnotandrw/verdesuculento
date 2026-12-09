@@ -65,6 +65,7 @@ export default function PrivacidadPage() {
             <li><b>Envíos:</b> Envía.com y la transportadora que elijas.</li>
             <li><b>Tecnología:</b> proveedores de alojamiento del sitio y de envío de correos.</li>
             <li><b>Google:</b> reCAPTCHA (seguridad) y Google Ads (medición de anuncios).</li>
+            <li><b>Meta (Facebook e Instagram):</b> medición de anuncios. Si aceptas las cookies, le enviamos qué páginas ves y, al comprar, tu compra con tu correo y teléfono cifrados (no en claro).</li>
             <li><b>Autoridades</b>, cuando la ley lo exija.</li>
           </ul>
           <p>Algunos de estos proveedores procesan información fuera de Colombia. No vendemos tus datos.</p>
@@ -72,7 +73,7 @@ export default function PrivacidadPage() {
 
         <Seccion titulo="Cookies y almacenamiento del navegador">
           <p>Usamos el almacenamiento de tu navegador para recordar tu carrito y tus preferencias. Nuestro conteo de visitas no usa cookies.</p>
-          <p>Google puede usar cookies para saber si una compra o una acción vino de un anuncio y para mostrar publicidad relacionada. Puedes decidir aquí:</p>
+          <p>Google y Meta pueden usar cookies para saber si una compra o una acción vino de un anuncio y para mostrar publicidad relacionada. Puedes decidir aquí:</p>
           <PreferenciaCookies />
           <p>reCAPTCHA se usa para proteger los formularios y tiene su propia <a href="https://policies.google.com/privacy" target="_blank" rel="noopener noreferrer" style={enlace}>política de privacidad</a>.</p>
         </Seccion>

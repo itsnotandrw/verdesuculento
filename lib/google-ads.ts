@@ -10,6 +10,8 @@
  * Solo funciona en el dominio público (o en desarrollo con NEXT_PUBLIC_GADS_LOCAL=1) y nunca en el panel.
  */
 
+import { borrarCookiesMeta, metaCompra, paginaMeta } from '@/lib/meta-pixel';
+
 const ID = 'AW-18597886663';
 const ETIQUETAS = {
   compra: '7WvACN-I4cAdEMf1lKRF',
@@ -42,7 +44,8 @@ export function guardarPreferenciaCookies(valor: 'si' | 'no') {
     for (const nombre of document.cookie.split(';').map((c) => c.split('=')[0].trim()).filter((n) => n.startsWith('_gcl'))) {
       for (const dominio of ['', `; domain=.${location.hostname.replace(/^www\./, '')}`]) document.cookie = `${nombre}=; path=/; max-age=0${dominio}`;
     }
-  } else paginaAds();
+    borrarCookiesMeta();
+  } else { paginaAds(); paginaMeta(); }
 }
 
 const activa = () =>
@@ -83,13 +86,15 @@ export function paginaAds() {
   try { gtag()?.('set', datosPagina()); } catch { /* medir nunca rompe nada */ }
 }
 
-export function conversionAds(tipo: keyof typeof ETIQUETAS, valor: number, transaccion?: string, alEnviar?: () => void) {
+/** Devuelve si la conversión se envió (con la etiqueta inactiva o sin permiso del visitante no se envía nada). */
+export function conversionAds(tipo: keyof typeof ETIQUETAS, valor: number, transaccion?: string, alEnviar?: () => void): boolean {
   try {
     const g = gtag();
-    if (!g) return;
+    if (!g) return false;
     g('set', datosPagina());
     g('event', 'conversion', { send_to: `${ID}/${ETIQUETAS[tipo]}`, value: Math.round(valor), currency: 'COP', ...(transaccion ? { transaction_id: transaccion } : {}), ...(alEnviar ? { event_callback: alEnviar } : {}) });
-  } catch { /* medir nunca rompe nada */ }
+    return true;
+  } catch { return false; /* medir nunca rompe nada */ }
 }
 
 const pendientes = (): string[] => {
@@ -115,7 +120,11 @@ export async function medirCompra(referencia: string, total: number) {
     // Si el visitante ya cambió de página, no se le pisa la dirección.
     const restaurar = () => { if (!restaurada) { restaurada = true; if (location.pathname === RUTA_COMPRA) mostrar(real); } };
     mostrar(RUTA_COMPRA);
-    conversionAds('compra', total, id, () => setTimeout(restaurar, 1500));
-    setTimeout(restaurar, 6000); // respaldo si un bloqueador impide el envío
+    // La dirección real solo vuelve cuando Google y Meta ya enviaron la compra: ninguno debe ver /pedido/<referencia>.
+    let faltan = 2;
+    const uno = () => { if (--faltan === 0) setTimeout(restaurar, 1500); };
+    if (!conversionAds('compra', total, id, uno)) uno();
+    void metaCompra(total, id).finally(uno);
+    setTimeout(restaurar, 9000); // respaldo si un bloqueador impide el envío
   } catch { /* medir nunca rompe nada */ }
 }

@@ -27,7 +27,7 @@ export async function POST(request: Request) {
       if (ruta) {
         // Detrás del proxy, request.url trae el host interno: el dominio público llega en las cabeceras.
         const host = (request.headers.get('x-forwarded-host') ?? request.headers.get('host') ?? '').split(',')[0].trim().split(':')[0];
-        await registrar({ tipo: 'pv', ruta, nueva: b.nueva === true, fuente: b.nueva === true ? fuenteDe(b.ref, b.utm, host, b.ads === true) : undefined, ua, ip });
+        await registrar({ tipo: 'pv', ruta, nueva: b.nueva === true, fuente: b.nueva === true ? fuenteDe(b.ref, b.utm, host, b.ads === true, b.meta === true) : undefined, ua, ip });
       }
     }
   } catch {

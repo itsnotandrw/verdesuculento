@@ -69,6 +69,18 @@ export async function POST(request: Request) {
         .catch(() => undefined);
     }
 
+    // Identificadores de Meta (solo si no rechazó las cookies de anuncios): se validan el formato y el tamaño.
+    const atrib = body.atribucion as { fbp?: unknown; fbc?: unknown } | null | undefined;
+    if (atrib && typeof atrib === 'object') {
+      const fbp = typeof atrib.fbp === 'string' && /^fb\.\d\.\d{10,14}\.\d{4,20}$/.test(atrib.fbp) ? atrib.fbp : undefined;
+      const fbc = typeof atrib.fbc === 'string' && /^fb\.\d\.\d{10,14}\.[A-Za-z0-9_-]{10,400}$/.test(atrib.fbc) ? atrib.fbc : undefined;
+      const ip = ipDe(request);
+      const userAgent = request.headers.get('user-agent')?.slice(0, 300) || undefined;
+      await orders
+        .update(order.id, (o) => { o.atribucion = { fbp, fbc, ip: ip && ip !== 'desconocida' ? ip : undefined, userAgent }; return o; })
+        .catch(() => undefined);
+    }
+
     if (body.porEnlace === true) {
       await orders
         .update(order.id, (o) => { registrar(o, { type: 'origen_enlace', actor: 'cliente', message: 'Llegó por un enlace de compra del vivero.' }); return o; })

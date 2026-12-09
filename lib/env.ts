@@ -51,6 +51,8 @@ export const env = {
       bank: str('BREB_BANK', 'Bancolombia'),
       /** Respaldo para quien aún no tiene Bre-B en su banco. */
       nequi: str('BREB_NEQUI_FALLBACK', ''),
+      /** Mostrar el QR de cobro (data/breb-qr.ts) en vez de pedir que copien la llave. Con BREB_QR=false vuelve a la llave. */
+      qr: bool('BREB_QR', true),
     },
 
     wompi: {
@@ -169,6 +171,21 @@ export const env = {
   /** Correo del enlace mágico, vía Resend (https://resend.com). `RESEND_FROM`: "Verde Suculento <acceso@tudominio.com>". */
   resendApiKey: str('RESEND_API_KEY'),
   resendFrom: str('RESEND_FROM'),
+
+  /**
+   * Meta (Facebook e Instagram). El píxel y el token salen de Administrador de eventos → el conjunto de datos.
+   * Sin píxel o sin token, la compra no se envía a Meta (el píxel del navegador sigue su propio camino).
+   */
+  meta: {
+    pixelId: str('NEXT_PUBLIC_META_PIXEL_ID'),
+    /** Token de acceso de la API de conversiones: SECRETO, solo servidor. */
+    token: str('META_CAPI_TOKEN'),
+    apiVersion: str('META_API_VERSION', 'v27.0'),
+    /** Solo para pruebas locales con un servidor falso. */
+    graphBase: str('META_GRAPH_BASE', 'https://graph.facebook.com'),
+    /** Solo para pruebas: los eventos aparecen en «Probar eventos». Quitar en producción. */
+    testEventCode: str('META_TEST_EVENT_CODE'),
+  },
 
   /**
    * Secreto que debe traer el header `Authorization: Bearer` de quien llame

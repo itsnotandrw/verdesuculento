@@ -40,6 +40,8 @@ export default async function PedidoPage({ params }: { params: { reference: stri
           holder: env.payments.breb.holder,
           bank: env.payments.breb.bank,
           nequi: env.payments.breb.nequi || null,
+          // El QR se entrega por una ruta que exige un pedido Bre-B pendiente (no está en /public).
+          qrUrl: env.payments.breb.qr ? `/api/orders/${pedido.reference}/qr` : null,
         }
       : null;
 

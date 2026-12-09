@@ -50,8 +50,9 @@ const FUENTES: [RegExp, string][] = [
 ];
 
 /** Fuente de una visita nueva: utm_source, o el dominio de donde vino; vacío = directo. */
-export function fuenteDe(referrer: unknown, utm: unknown, hostPropio: string, deAnuncio = false): string {
+export function fuenteDe(referrer: unknown, utm: unknown, hostPropio: string, deAnuncio = false, deMeta = false): string {
   if (deAnuncio) return 'Google Ads';
+  if (deMeta) return 'Meta Ads';
   const u = typeof utm === 'string' ? utm.trim().toLowerCase().replace(/[^a-z0-9_.-]/g, '').slice(0, 30) : '';
   if (u) {
     const conocida = FUENTES.find(([re]) => re.test(u));

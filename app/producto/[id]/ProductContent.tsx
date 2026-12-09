@@ -28,6 +28,7 @@ import { climasDe, textoClima } from '@/lib/clima';
 import { useAgotado } from '@/hooks/useAgotados';
 import { bloquearScroll, desbloquearScroll } from '@/lib/scroll-lock';
 import BotonCatalogo from '@/components/BotonCatalogo';
+import { metaVerProducto } from '@/lib/meta-pixel';
 
 interface Props {
   product: Product;
@@ -59,6 +60,9 @@ export default function ProductContent({ product, related, crossSell, tituloH1 }
   const specs = product.specs;
   const social = SOCIAL_PROOF[product.id];
   const preguntas = preguntasVisibles(social?.qna);
+
+  // Meta: «vio el producto», una vez por ficha.
+  useEffect(() => { void metaVerProducto({ id: product.id, name: product.name, price: product.price }); }, [product.id, product.name, product.price]);
 
   useEffect(() => {
     const observer = new IntersectionObserver(

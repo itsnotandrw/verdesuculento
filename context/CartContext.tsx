@@ -6,6 +6,7 @@ import { usePromo } from '@/context/PromoContext';
 import type { PrecioProducto } from '@/lib/promo-precios';
 import { trackEvento } from '@/components/Trafico';
 import { conversionAds, medirCompra } from '@/lib/google-ads';
+import { metaAgregar } from '@/lib/meta-pixel';
 import { CLAVE_PENDIENTE, desenlace, escribirPendiente, interpretarPendiente, leerPendiente, type PedidoPendiente } from '@/lib/pedido-pendiente';
 import { estaAgotado } from '@/hooks/useAgotados';
 
@@ -112,6 +113,7 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
     if (estaAgotado(product.id)) return; // agotado: no se agrega
     trackEvento('carrito');
     conversionAds('carrito', product.price * (opts.qty ?? 1));
+    void metaAgregar([{ id: product.id, qty: opts.qty ?? 1, price: product.price }]);
     const color = opts.color ?? product.colors[0];
     const size = opts.size ?? product.sizes[0];
     const variantKey = `${product.id}-${color.hex}-${size}`;
@@ -128,6 +130,8 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const cargar = useCallback((lineas: Array<{ product: Product; color: ProductColor; size: string; qty: number }>) => {
+    // Enlace de compra (/compra): no pasa por «añadir», así que el carrito se cuenta aquí.
+    void metaAgregar(lineas.map((l) => ({ id: l.product.id, qty: l.qty, price: l.product.price })));
     setItems((prev) => {
       const nuevas = lineas.map((l) => ({ ...l, variantKey: `${l.product.id}-${l.color.hex}-${l.size}` }));
       const claves = new Set(nuevas.map((n) => n.variantKey));

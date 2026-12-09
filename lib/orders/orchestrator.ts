@@ -38,6 +38,7 @@ import { pesoFacturableKg } from '@/lib/shipping/zonas';
 import type { ShippingQuote } from '@/lib/shipping/types';
 import { almacenamiento, orders, pedidosVencidos, registrar } from './store';
 import { correoComprobante, correoEnvio, correoPedidoRecibido, enviarSinFallar } from './correos';
+import { enviarCompraMeta } from '@/lib/meta-capi';
 import {
   derivarEstado,
   type CreateOrderInput,
@@ -534,6 +535,7 @@ async function crearGuiaConCandado(orderId: string, cashOnDelivery?: number): Pr
     // Aviso al cliente con su número de guía (solo si esta llamada fue la que creó la guía).
     if (conGuia?.shipment?.trackingNumber === guia.trackingNumber && conGuia.shipment.provider !== 'pickup' && conGuia.shipment.provider !== 'local') {
       enviarSinFallar(correoEnvio(conGuia), 'guía generada');
+      if (conGuia.payment.method === 'COD') enviarSinFallar(enviarCompraMeta(conGuia.id), 'compra a Meta');
     }
     return conGuia;
   } catch (error) {
@@ -623,6 +625,8 @@ export async function aprobarPago(
 
   // Comprobante de pago al correo (solo la primera vez: arriba se sale si ya estaba aprobado)
   if (aprobado && pedido.payment.method !== 'COD') enviarSinFallar(correoComprobante(aprobado), 'comprobante de pago');
+  // Meta: la compra también se cuenta desde el servidor (API de conversiones). El contra entrega se cuenta al generar la guía.
+  if (aprobado && pedido.payment.method !== 'COD') enviarSinFallar(enviarCompraMeta(aprobado.id), 'compra a Meta');
 
   if (aprobado && reactivar && !(await volverAApartar(aprobado))) return orders.byId(orderId);
 

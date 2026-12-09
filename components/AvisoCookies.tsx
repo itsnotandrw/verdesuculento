@@ -13,7 +13,7 @@ export default function AvisoCookies() {
   return (
     <div className="aviso-cookies" role="region" aria-label="Aviso de cookies">
       <p>
-        Usamos cookies de Google para medir nuestros anuncios.{' '}
+        Usamos cookies de Google y de Meta (Facebook e Instagram) para medir nuestros anuncios.{' '}
         <Link href="/privacidad">Más información</Link>
       </p>
       <div>
