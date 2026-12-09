@@ -10,6 +10,8 @@ import { campanasVigentes } from '@/lib/promo-servidor';
 import { precioProducto } from '@/lib/promo-precios';
 import { urlCompartir } from '@/lib/image-loader';
 import type { Product } from '@/types';
+import { tituloSeo, descripcionSeo, nombreCorto, preguntasSeo } from '@/lib/seo-producto';
+import Link from 'next/link';
 
 // Se genera al primer pedido y se guarda 60 s; al guardar en el admin se renueva al instante (lib/refrescar.ts).
 // Sin esto cada visita a una ficha volvía a leer todo el catálogo y a armar la página.
@@ -26,15 +28,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const product = await getProductById(params.id);
   if (!product) return {};
   const base = env.siteUrl.replace(/\/$/, '');
-  const descripcion = product.description.replace(/\s+/g, ' ').trim().slice(0, 155);
+  // Título y descripción pensados para lo que la gente busca (nombre común + científico), no el nombre suelto del catálogo.
+  const titulo = tituloSeo(product);
+  const descripcion = descripcionSeo(product);
   const foto = product.images[0] ? urlCompartir(product.images[0]) : undefined;
   const url = `${base}/producto/${product.id}`;
   return {
-    title: product.name,
+    title: titulo,
     description: descripcion,
     alternates: { canonical: url },
-    openGraph: { title: product.name, description: descripcion, url, type: 'website', ...(foto ? { images: [{ url: foto.startsWith('http') ? foto : `${base}${foto}` }] } : {}) },
-    twitter: { card: 'summary_large_image', title: product.name, description: descripcion },
+    openGraph: { title: titulo, description: descripcion, url, type: 'website', ...(foto ? { images: [{ url: foto.startsWith('http') ? foto : `${base}${foto}` }] } : {}) },
+    twitter: { card: 'summary_large_image', title: titulo, description: descripcion },
   };
 }
 
@@ -53,7 +57,7 @@ function jsonLd(product: Product, precioVigente: number, agotado: boolean) {
   const productLd: Record<string, unknown> = {
     '@context': 'https://schema.org',
     '@type': 'Product',
-    name: product.name,
+    name: tituloSeo(product),
     description: product.description,
     sku: product.id,
     // Las fotos ya vienen en URL absoluta desde el catálogo (scraping de ML);
@@ -100,7 +104,50 @@ function jsonLd(product: Product, precioVigente: number, agotado: boolean) {
     ],
   };
 
-  return [productLd, breadcrumbLd];
+  const preguntas = preguntasSeo(product);
+  const faqLd = preguntas.length
+    ? {
+        '@context': 'https://schema.org',
+        '@type': 'FAQPage',
+        mainEntity: preguntas.map((q) => ({ '@type': 'Question', name: q.pregunta, acceptedAnswer: { '@type': 'Answer', text: q.respuesta } })),
+      }
+    : null;
+
+  return [productLd, breadcrumbLd, ...(faqLd ? [faqLd] : [])];
+}
+
+/**
+ * Texto visible (renderizado en el servidor) con las preguntas que la gente busca antes de comprar. Las respuestas salen
+ * de los datos reales de la ficha, y son las mismas que van en los datos estructurados (FAQPage).
+ */
+function SeccionCultivo({ product }: { product: Product }) {
+  const preguntas = preguntasSeo(product);
+  if (preguntas.length === 0) return null;
+  const categoria = CATEGORIES.find((c) => c.id === product.category);
+  return (
+    <section className="page-section" style={{ paddingTop: 0 }} aria-labelledby="cultivo-titulo">
+      <div className="container" style={{ maxWidth: 860 }}>
+        <div className="eyebrow">PREGUNTAS FRECUENTES</div>
+        <h2 id="cultivo-titulo" className="display" style={{ fontSize: 'clamp(28px, 4vw, 44px)', margin: '8px 0 24px' }}>
+          Todo sobre {nombreCorto(product)}<em style={{ color: 'var(--accent)' }}>.</em>
+        </h2>
+        <dl style={{ display: 'grid', gap: 20, margin: 0 }}>
+          {preguntas.map((q) => (
+            <div key={q.pregunta}>
+              <dt style={{ fontWeight: 600, marginBottom: 4 }}>{q.pregunta}</dt>
+              <dd style={{ margin: 0, color: 'var(--fg-dim)', lineHeight: 1.65 }}>{q.respuesta}</dd>
+            </div>
+          ))}
+        </dl>
+        {categoria && (
+          <p style={{ marginTop: 28, color: 'var(--fg-dim)', fontSize: 15 }}>
+            Mira más plantas en <Link href={`/catalogo/${categoria.id}`} style={{ color: 'var(--accent)' }}>{categoria.name}</Link> o lee nuestras{' '}
+            <Link href="/diario" style={{ color: 'var(--accent)' }}>guías de cultivo</Link>.
+          </p>
+        )}
+      </div>
+    </section>
+  );
 }
 
 export default async function ProductPage({ params }: Props) {
@@ -127,7 +174,8 @@ export default async function ProductPage({ params }: Props) {
           dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }}
         />
       ))}
-      <ProductContent product={product} related={related} crossSell={crossSell} />
+      <ProductContent product={product} related={related} crossSell={crossSell} tituloH1={tituloSeo(product)} />
+      <SeccionCultivo product={product} />
     </>
   );
 }

@@ -34,9 +34,11 @@ interface Props {
   /** Calculados server-side en page.tsx (el catálogo puede vivir en Redis, un componente cliente no puede leerlo directo). */
   related: Product[];
   crossSell: Product[];
+  /** Título para buscadores (nombre común + científico); si falta, se usa el nombre del catálogo. */
+  tituloH1?: string;
 }
 
-export default function ProductContent({ product, related, crossSell }: Props) {
+export default function ProductContent({ product, related, crossSell, tituloH1 }: Props) {
   const { add, count } = useCart();
   const agotado = useAgotado(product.id);
   const router = useRouter();
@@ -140,7 +142,7 @@ export default function ProductContent({ product, related, crossSell }: Props) {
           {/* Info */}
           <div>
             <div className="eyebrow" style={{ marginBottom: 8 }}>{category?.name}</div>
-            <h1 className="display" style={{ fontSize: 'clamp(36px, 4vw, 60px)', marginBottom: 8, letterSpacing: '-0.025em' }}>{product.name}</h1>
+            <h1 className="display" style={{ fontSize: 'clamp(36px, 4vw, 60px)', marginBottom: 8, letterSpacing: '-0.025em' }}>{tituloH1 ?? product.name}</h1>
             {social && (social.rating != null || social.soldCount > 0) && (
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14, flexWrap: 'wrap' }}>
                 {social.rating != null && (

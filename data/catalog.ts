@@ -1273,9 +1273,9 @@ export const CATALOG: Product[] = [
 export const CATEGORIES: Category[] = [
   { id: "berries", name: "Berries", count: 13, blurb: "Arándanos, frambuesas, moras, fresas y agraz de clima frío y de altura." },
   { id: "citricos", name: "Cítricos", count: 5, blurb: "Limones, naranjas, mandarinas y kumquats injertados." },
-  { id: "frutales-calido", name: "Frutales clima calido", count: 14, blurb: "Árboles frutales de trópico bajo: aguacate, mango, café, guayaba y más." },
-  { id: "frutales-exoticos", name: "Frutales Exóticos Clima cálido", count: 17, blurb: "Rambután, mangostino, jabuticaba y otras rarezas tropicales por semilla." },
-  { id: "frutales-frio", name: "Frutales clima Templado a Frio", count: 16, blurb: "Manzano, pera, durazno y frutales andinos de clima templado a frío." },
+  { id: "frutales-calido", name: "Frutales de clima cálido", count: 14, blurb: "Árboles frutales de trópico bajo: aguacate, mango, café, guayaba y más." },
+  { id: "frutales-exoticos", name: "Frutales exóticos de clima cálido", count: 17, blurb: "Granado, rambután, mangostino, jabuticaba y otros frutales exóticos de clima cálido." },
+  { id: "frutales-frio", name: "Frutales de clima templado a frío", count: 16, blurb: "Manzano, pera, durazno y frutales andinos de clima templado a frío." },
   { id: "suculentas", name: "Suculentas y cactus", count: 14, blurb: "Kits, coleccionables y materas de bajo mantenimiento." },
   { id: "agroinsumos", name: "Agroinsumos", count: 8, blurb: "Sustratos, humus de lombriz y bioestimulantes para tu cultivo." },
   { id: "especias", name: "Especias Exoticas", count: 3, blurb: "Vainilla, pimienta negra, laurel y otras aromáticas cultivables." },
@@ -1317,44 +1317,8 @@ export const TESTIMONIALS: Testimonial[] = [
   },
 ];
 
-export const ARTICLES: Article[] = [
-  {
-    slug: 'cultivar-arandanos',
-    title: 'Cómo cultivar arándanos en el trópico de altura',
-    category: 'Guía de cultivo',
-    minutes: 6,
-    excerpt: 'El arándano es uno de los cultivos más rentables del trópico colombiano de altura. Te explicamos qué variedad elegir, cómo preparar el sustrato y cuándo esperar la primera cosecha.',
-    image: '#3a4a8a',
-    body: 'El arándano Vaccinium corymbosum adaptado al trópico colombiano ha revolucionado la fruticultura de altura. Las variedades Biloxi, Emerald y Sharpblue son las más recomendadas por su adaptación a climas entre 1.800 y 2.800 msnm...',
-  },
-  {
-    slug: 'limon-tahiti',
-    title: 'Sembrar limón Tahití: del injerto a la primera cosecha',
-    category: 'Frutales',
-    minutes: 8,
-    excerpt: 'El cítrico más rentable del trópico colombiano. Patrones recomendados, distancias de siembra, manejo de fertilización y los errores comunes.',
-    image: '#7a9a3a',
-    body: 'El limón Tahití (Citrus latifolia) es el cítrico de mayor demanda en Colombia. Su producción continua durante todo el año y la ausencia de semillas lo hacen ideal tanto para mercados mayoristas como minoristas...',
-  },
-  {
-    slug: 'riego-suculentas',
-    title: 'Guía de riego para suculentas: menos es más',
-    category: 'Suculentas',
-    minutes: 4,
-    excerpt: 'La causa número uno de muerte en suculentas es el exceso de agua. Te enseñamos a leer las hojas, identificar la frecuencia correcta y reconocer una raíz sana.',
-    image: '#7a9a8a',
-    body: 'Las suculentas almacenan agua en sus tejidos como adaptación a climas áridos. Este mecanismo de supervivencia es también su mayor vulnerabilidad en cultivo: el exceso de riego pudre las raíces en días...',
-  },
-  {
-    slug: 'fertilizar-frutales',
-    title: 'Fertilización orgánica de árboles frutales',
-    category: 'Manejo agronómico',
-    minutes: 7,
-    excerpt: 'Compost, humus de lombriz, biofertilizantes. Cómo construir un plan de fertilización orgánica que respete el suelo y maximice la producción.',
-    image: '#5a3a1a',
-    body: 'La fertilización orgánica de frutales es una inversión a largo plazo. A diferencia de los fertilizantes sintéticos, los insumos orgánicos mejoran la estructura del suelo, aumentan la actividad microbiana y producen frutos de mayor calidad...',
-  },
-];
+// Las guías viven en data/guias.ts (texto propio con secciones, preguntas y productos enlazados).
+export { ARTICLES } from './guias';
 
 // Helper functions
 // Las funciones de lectura del catálogo (getProductById, getFeaturedProducts,

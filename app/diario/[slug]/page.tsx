@@ -3,6 +3,10 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ARTICLES } from '@/data/catalog';
 import { CONTACTO } from '@/data/contacto';
+import { getProductById } from '@/lib/catalog/store';
+import { baseUrl } from '@/lib/seo';
+import { tituloSeo } from '@/lib/seo-producto';
+import { formatCOP } from '@/data/catalog';
 
 const ARTICLE_PHOTOS: Record<string, string> = {
   'cultivar-arandanos': '/images/diario/cultivar-arandanos.webp',
@@ -15,6 +19,8 @@ interface Props {
   params: { slug: string };
 }
 
+export const revalidate = 300;
+
 export function generateStaticParams() {
   return ARTICLES.map((a) => ({ slug: a.slug }));
 }
@@ -22,21 +28,64 @@ export function generateStaticParams() {
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const article = ARTICLES.find((a) => a.slug === params.slug);
   if (!article) return {};
+  const url = `${baseUrl()}/diario/${params.slug}`;
   return {
-    title: `${article.title} — Diario`,
+    title: article.title,
     description: article.excerpt,
     alternates: { canonical: `/diario/${params.slug}` },
+    openGraph: { title: article.title, description: article.excerpt, url, type: 'article' },
   };
 }
 
-export default function ArticlePage({ params }: Props) {
+const H2 = { fontFamily: 'var(--font-display)', fontSize: 'clamp(26px, 3.6vw, 40px)', color: 'var(--fg)', margin: '44px 0 16px', fontStyle: 'italic' } as const;
+
+export default async function ArticlePage({ params }: Props) {
   const article = ARTICLES.find((a) => a.slug === params.slug);
   if (!article) notFound();
 
   const related = ARTICLES.filter((a) => a.slug !== params.slug).slice(0, 2);
+  const productos = (await Promise.all((article.productos ?? []).map((id) => getProductById(id)))).filter(
+    (p): p is NonNullable<typeof p> => Boolean(p) && (p as { activo?: boolean }).activo !== false
+  );
+
+  const base = baseUrl();
+  const url = `${base}/diario/${article.slug}`;
+  const datosEstructurados: Array<Record<string, unknown>> = [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Article',
+      headline: article.title,
+      description: article.excerpt,
+      inLanguage: 'es-CO',
+      mainEntityOfPage: url,
+      ...(article.fecha ? { datePublished: article.fecha, dateModified: article.fecha } : {}),
+      author: { '@type': 'Organization', name: 'Vivero Verde Suculento', url: base },
+      publisher: { '@type': 'Organization', name: 'Vivero Verde Suculento', url: base },
+    },
+    {
+      '@context': 'https://schema.org',
+      '@type': 'BreadcrumbList',
+      itemListElement: [
+        { '@type': 'ListItem', position: 1, name: 'Inicio', item: base },
+        { '@type': 'ListItem', position: 2, name: 'Diario', item: `${base}/diario` },
+        { '@type': 'ListItem', position: 3, name: article.title, item: url },
+      ],
+    },
+  ];
+  if (article.faqs?.length) {
+    datosEstructurados.push({
+      '@context': 'https://schema.org',
+      '@type': 'FAQPage',
+      mainEntity: article.faqs.map((f) => ({ '@type': 'Question', name: f.q, acceptedAnswer: { '@type': 'Answer', text: f.a } })),
+    });
+  }
 
   return (
     <div className="page-section" style={{ paddingTop: 120 }}>
+      {datosEstructurados.map((ld, i) => (
+        // eslint-disable-next-line react/no-danger
+        <script key={i} type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
+      ))}
       <div className="container" style={{ maxWidth: 800 }}>
         {/* Breadcrumb */}
         <nav style={{ marginBottom: 48, display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -51,7 +100,7 @@ export default function ArticlePage({ params }: Props) {
             <span className="chip">{article.category}</span>
             <span className="mono" style={{ fontSize: 11, color: 'var(--fg-dim)' }}>{article.minutes} MIN LECTURA</span>
           </div>
-          <h1 className="display" style={{ fontSize: 'clamp(40px, 6vw, 88px)', lineHeight: 1.05, letterSpacing: '-0.025em', marginBottom: 24 }}>
+          <h1 className="display" style={{ fontSize: 'clamp(36px, 5.4vw, 72px)', lineHeight: 1.05, letterSpacing: '-0.025em', marginBottom: 24 }}>
             {article.title}
           </h1>
           <p style={{ fontSize: 20, color: 'var(--fg-dim)', lineHeight: 1.55, fontStyle: 'italic', fontFamily: 'var(--font-display)' }}>
@@ -73,69 +122,54 @@ export default function ArticlePage({ params }: Props) {
         }} />
 
         {/* Article body */}
-        <div style={{
-          fontSize: 17,
-          lineHeight: 1.75,
-          color: 'var(--fg-dim)',
-          paddingBottom: 64,
-          borderBottom: '1px solid var(--border)',
-        }}>
+        <div style={{ fontSize: 17, lineHeight: 1.75, color: 'var(--fg-dim)', paddingBottom: 48, borderBottom: '1px solid var(--border)' }}>
           {(article.body ?? '').split('\n').map((para, i) => (
             para.trim() ? <p key={i} style={{ marginBottom: 24 }}>{para}</p> : null
           ))}
 
-          {/* Placeholder content sections to fill out the article */}
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(28px, 4vw, 44px)', color: 'var(--fg)', margin: '48px 0 20px', fontStyle: 'italic' }}>
-            Preparación del terreno
-          </h2>
-          <p>
-            El éxito en el cultivo comienza meses antes de la siembra. La preparación adecuada del suelo — su estructura, pH y materia orgánica — determina en gran medida el resultado final. Un suelo bien preparado reduce significativamente la necesidad de intervenciones posteriores.
-          </p>
-          <p>
-            Para lograrlo, realiza un análisis de suelo previo. Este análisis, disponible en laboratorios agronómicos regionales por menos de $80.000 COP, te dará información precisa sobre el pH, la textura, los macro y micronutrientes disponibles y la necesidad de enmiendas.
-          </p>
+          {article.secciones?.map((s) => (
+            <section key={s.h2}>
+              <h2 style={H2}>{s.h2}</h2>
+              {s.p.map((texto, i) => <p key={i} style={{ marginBottom: 20 }}>{texto}</p>)}
+            </section>
+          ))}
 
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(28px, 4vw, 44px)', color: 'var(--fg)', margin: '48px 0 20px', fontStyle: 'italic' }}>
-            Manejo del agua
-          </h2>
-          <p>
-            El riego eficiente es uno de los pilares del cultivo sostenible. En Colombia, los regímenes de lluvia varían significativamente según la región y la altitud. Adaptar el plan de riego a estas condiciones es fundamental para evitar tanto el estrés hídrico como el exceso de humedad.
-          </p>
-          <p>
-            El riego por goteo, aunque representa una inversión inicial mayor, reduce el consumo de agua hasta en un 40% comparado con el riego por aspersión y disminuye el riesgo de enfermedades foliares. Para producciones familiares, el riego manual con frecuencias bien definidas puede ser igualmente efectivo si se monitorea correctamente.
-          </p>
+          {productos.length > 0 && (
+            <section>
+              <h2 style={H2}>Plantas y productos de esta guía</h2>
+              <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'grid', gap: 10 }}>
+                {productos.map((p) => (
+                  <li key={p.id}>
+                    <Link href={`/producto/${p.id}`} style={{ color: 'var(--accent)', fontWeight: 600 }}>{tituloSeo(p)}</Link>
+                    <span style={{ color: 'var(--fg-mute)' }}> · {formatCOP(p.price)}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
-          <div style={{
-            margin: '48px 0',
-            padding: '28px 32px',
-            background: 'color-mix(in oklab, var(--accent) 8%, var(--bg-elev))',
-            borderLeft: '3px solid var(--accent)',
-            borderRadius: '0 var(--radius) var(--radius) 0',
-          }}>
-            <div className="mono" style={{ fontSize: 11, color: 'var(--accent)', letterSpacing: '0.1em', marginBottom: 12 }}>CONSEJO DEL AGRÓNOMO</div>
-            <p style={{ margin: 0, color: 'var(--fg)', fontSize: 16, lineHeight: 1.6 }}>
-              Si tienes dudas específicas sobre tu cultivo — variedad, altitud, tipo de suelo — escríbenos por WhatsApp. Nuestro equipo agronómico responde en menos de 24 horas sin costo adicional para clientes de Vivero Verde Suculento
-            </p>
-          </div>
-
-          <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(28px, 4vw, 44px)', color: 'var(--fg)', margin: '48px 0 20px', fontStyle: 'italic' }}>
-            Control de plagas y enfermedades
-          </h2>
-          <p>
-            El manejo integrado de plagas (MIP) es el enfoque más efectivo y sostenible. Combina monitoreo constante, umbrales de acción, control biológico y — como último recurso — intervenciones químicas selectivas y de bajo impacto ambiental.
-          </p>
-          <p>
-            Identificar tempranamente cualquier síntoma en el follaje, los tallos o los frutos permite intervenciones menos agresivas y más económicas. Las plagas más comunes en cultivos de Colombia incluyen áfidos, ácaros, trips y moscas de la fruta, cada una con estrategias de manejo específicas.
-          </p>
+          {article.faqs && article.faqs.length > 0 && (
+            <section>
+              <h2 style={H2}>Preguntas frecuentes</h2>
+              <dl style={{ display: 'grid', gap: 18, margin: 0 }}>
+                {article.faqs.map((f) => (
+                  <div key={f.q}>
+                    <dt style={{ fontWeight: 600, color: 'var(--fg)', marginBottom: 4 }}>{f.q}</dt>
+                    <dd style={{ margin: 0 }}>{f.a}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          )}
         </div>
 
         {/* Author / CTA */}
         <div style={{ padding: '48px 0', display: 'flex', gap: 20, alignItems: 'flex-start', borderBottom: '1px solid var(--border)' }}>
           <div style={{ width: 56, height: 56, background: 'var(--accent)', borderRadius: '50% 0 50% 50%', transform: 'rotate(45deg)', flexShrink: 0 }} />
           <div>
-            <div style={{ fontWeight: 600, marginBottom: 4 }}>Equipo agronómico Vivero Verde Suculento</div>
+            <div style={{ fontWeight: 600, marginBottom: 4 }}>Equipo de Vivero Verde Suculento</div>
             <p style={{ color: 'var(--fg-dim)', fontSize: 14, lineHeight: 1.6, margin: 0 }}>
-              Ingenieros agrónomos con experiencia en cultivos tropicales colombianos. ¿Tienes preguntas sobre este tema?{' '}
+              ¿Tienes preguntas sobre este tema o no sabes qué planta elegir para tu clima?{' '}
               <a href={CONTACTO.whatsappUrl} style={{ color: 'var(--accent)' }} target="_blank" rel="noopener noreferrer">Escríbenos por WhatsApp</a>.
             </p>
           </div>

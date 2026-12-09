@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import Image from 'next/image';
 import { CATEGORIES, CATEGORY_PHOTOS, ARTICLES, formatCOP } from '@/data/catalog';
+import { SEO_CATEGORIAS } from '@/data/seo-categorias';
 import { getAllProducts } from '@/lib/catalog/store';
 import ProductCard from '@/components/ProductCard';
 import ProductShape from '@/components/ProductShape';
@@ -23,9 +24,9 @@ import type { Product } from '@/types';
 import BotonCatalogo from '@/components/BotonCatalogo';
 
 export const metadata: Metadata = {
-  title: { absolute: 'Vivero Verde Suculento — Frutales, plantas y agricultura moderna en Colombia' },
+  title: { absolute: 'Vivero Verde Suculento: plantas frutales, frutales exóticos y suculentas en Colombia' },
   alternates: { canonical: '/' },
-  description: 'Frutales, ornamentales, suculentas e insumos agrícolas seleccionados por agrónomos. Envío a toda Colombia con garantía de plantas vivas.',
+  description: 'Compra plantas frutales de clima cálido y frío, frutales exóticos (granado, rambután, mangostino), arándanos, cítricos y suculentas. Envío a toda Colombia con garantía de plantas vivas.',
 };
 
 export const revalidate = 60;
@@ -333,6 +334,31 @@ export default async function HomePage() {
 
       {/* ── POR QUÉ COMPRAR CON NOSOTROS (mensaje final) ── */}
       <WhyBuySection />
+
+      {/* ── TEXTO PARA BUSCADORES: qué vendemos, con enlaces a cada categoría ── */}
+      <section className="page-section" aria-labelledby="inicio-seo-titulo" style={{ paddingTop: 0 }}>
+        <div className="container" style={{ maxWidth: 900 }}>
+          <h2 id="inicio-seo-titulo" className="display" style={{ fontSize: 'clamp(26px, 3.6vw, 40px)', marginBottom: 16 }}>
+            Plantas frutales, exóticas y suculentas con envío a toda Colombia<em style={{ color: 'var(--accent)' }}>.</em>
+          </h2>
+          <p style={{ color: 'var(--fg-dim)', lineHeight: 1.75, fontSize: 16, marginBottom: 16 }}>
+            Somos un vivero colombiano en Soacha, Cundinamarca. Vendemos plantas listas para sembrar: árboles frutales de clima cálido y de clima frío,
+            frutales exóticos como el granado, el rambután o el mangostino, berries como el arándano y la frambuesa, cítricos, suculentas, cactus y los insumos para cultivarlos.
+            Cada ficha trae el nombre común y científico, la altura sobre el nivel del mar donde se da y el cuidado que necesita.
+          </p>
+          <p style={{ color: 'var(--fg-dim)', lineHeight: 1.9, fontSize: 15 }}>
+            <strong style={{ color: 'var(--fg)' }}>Explora por categoría:</strong>{' '}
+            {CATEGORIES.filter((c) => SEO_CATEGORIAS[c.id] && !SEO_CATEGORIAS[c.id].noindex).map((c, i) => (
+              <span key={c.id}>
+                {i > 0 && ' · '}
+                <Link href={`/catalogo/${c.id}`} style={{ color: 'var(--accent)' }}>{SEO_CATEGORIAS[c.id].h1}</Link>
+              </span>
+            ))}
+            {' · '}
+            <Link href="/diario" style={{ color: 'var(--accent)' }}>Guías de cultivo</Link>
+          </p>
+        </div>
+      </section>
     </main>
   );
 }

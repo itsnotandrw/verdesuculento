@@ -56,7 +56,14 @@ export interface Article {
   minutes: number;
   excerpt: string;
   image: string;
+  /** Introducción de la guía. */
   body?: string;
+  /** Fecha de publicación (AAAA-MM-DD), para los datos estructurados. */
+  fecha?: string;
+  secciones?: Array<{ h2: string; p: string[] }>;
+  faqs?: Array<{ q: string; a: string }>;
+  /** Ids de productos del catálogo a los que enlaza la guía. */
+  productos?: string[];
 }
 
 export interface CartItem {

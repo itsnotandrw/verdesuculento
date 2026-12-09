@@ -34,7 +34,8 @@ export function negocioJsonLd() {
       address: { '@type': 'PostalAddress', streetAddress: sede.direccion.split(',')[0], addressLocality: 'Soacha', addressRegion: 'Cundinamarca', addressCountry: 'CO' },
       ...(sede.coords ? { geo: { '@type': 'GeoCoordinates', latitude: sede.coords.lat, longitude: sede.coords.lng } } : {}),
       openingHoursSpecification: [{ '@type': 'OpeningHoursSpecification', dayOfWeek: ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'], opens: '08:00', closes: '17:00' }],
-      sameAs: [CONTACTO.whatsappUrl],
+      // Los perfiles oficiales: le dicen a Google que esta página y estos perfiles son del mismo negocio.
+      sameAs: [CONTACTO.whatsappUrl, 'https://www.facebook.com/p/Verde-Suculento-100091965755148/', 'https://www.instagram.com/_verde_suculento/'],
     },
   ];
 }
