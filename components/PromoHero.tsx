@@ -2,13 +2,28 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import Image from 'next/image';
+import Image, { getImageProps } from 'next/image';
 import { motion } from 'motion/react';
 import { slugify, type Promotion, type PromoCoupon } from '@/lib/promotions';
 import { formatCOP } from '@/data/catalog';
 
 const AUTOPLAY_MS = 6000;
 const EASE = [0.16, 1, 0.3, 1] as const;
+
+/** La imagen de un banner: con imagen de celular propia, el navegador elige la de su pantalla (sin descargar las dos). */
+function ImagenBanner({ p, prioridad, conMovil }: { p: Promotion; prioridad: boolean; conMovil: boolean }) {
+  if (!conMovil || !p.imageMobile) return <Image src={p.image} alt={p.alt} fill priority={prioridad} quality={92} sizes="100vw" style={{ objectFit: 'cover' }} />;
+  const comun = { alt: p.alt, fill: true, quality: 92, sizes: '100vw', priority: prioridad } as const;
+  const { props: pc } = getImageProps({ ...comun, src: p.image });
+  const { props: movil } = getImageProps({ ...comun, src: p.imageMobile });
+  return (
+    <picture>
+      <source media="(max-width: 760px)" srcSet={movil.srcSet} />
+      {/* eslint-disable-next-line @next/next/no-img-element, jsx-a11y/alt-text */}
+      <img {...pc} style={{ ...pc.style, objectFit: 'cover' }} />
+    </picture>
+  );
+}
 
 // Composición: una cinta grande en bucle con TODAS las promociones (solo texto
 // corriendo) y, debajo, la imagen a todo lo ancho, sin bordes ni franjas.
@@ -18,6 +33,8 @@ export default function PromoHero({ promotions, coupons = [] }: { promotions: Pr
   const [paused, setPaused] = useState(false);
   const touchX = useRef<number | null>(null);
   const n = promotions.length;
+  // El carrusel cambia de forma en el celular solo si TODOS los banners traen su imagen de celular.
+  const todosMovil = n > 0 && promotions.every((p) => Boolean(p.imageMobile));
 
   // Cinta de cupones: si no caben, aparecen flechas y un difuminado en el borde con más contenido.
   const cintaRef = useRef<HTMLDivElement>(null);
@@ -59,7 +76,7 @@ export default function PromoHero({ promotions, coupons = [] }: { promotions: Pr
   }, [i, n, paused, go]);
 
   return (
-    <section className="promo-hero" aria-roledescription="carrusel" aria-label="Promociones">
+    <section className={`promo-hero${todosMovil ? ' movil-propio' : ''}`} aria-roledescription="carrusel" aria-label="Promociones">
       {coupons.length > 0 && (
         <motion.div
           className="promo-band"
@@ -113,7 +130,7 @@ export default function PromoHero({ promotions, coupons = [] }: { promotions: Pr
               animate={{ scale: 1 }}
               transition={{ duration: 2, ease: EASE, delay: 0.35 }}
             >
-              <Image src={p.image} alt={p.alt} fill priority={idx === 0} quality={92} sizes="100vw" style={{ objectFit: 'cover' }} />
+              <ImagenBanner p={p} prioridad={idx === 0} conMovil={todosMovil} />
             </motion.div>
             </Link>
           </div>
@@ -190,6 +207,7 @@ export default function PromoHero({ promotions, coupons = [] }: { promotions: Pr
         .promo-dots button.on{width:28px;background:#fff}
         @media (max-width:760px){
           .promo-hero{--nav:67px;--band:0px}
+          .promo-hero.movil-propio{--ar:1}
           
           .promo-stage{height:calc(100vw / var(--ar));min-height:0}
           .promo-arrow{display:none}

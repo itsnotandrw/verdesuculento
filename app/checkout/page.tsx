@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCart } from '@/context/CartContext';
@@ -74,6 +74,9 @@ interface FormData {
   codigoPostal: string;
 }
 
+const CLAVE_COMPRADOR = 'verde-comprador';
+const plano = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
 const INITIAL_FORM: FormData = {
   nombreCompleto: '', email: '', telefono: '', documento: '',
   ciudad: '', ciudadOtra: '', departamento: '', direccion: '', barrio: '', notas: '', codigoPostal: '',
@@ -136,6 +139,26 @@ export default function CheckoutPage() {
   const [autorizaDatos, setAutorizaDatos] = useState(false);
   const [faltaAutorizar, setFaltaAutorizar] = useState(false);
   const [verNotas, setVerNotas] = useState(false);
+  // Destino: por defecto se BUSCA el municipio escribiendo («Med…»); las dos listas largas quedan como alternativa.
+  const [listaDestino, setListaDestino] = useState(false);
+  const [cambiandoDestino, setCambiandoDestino] = useState(false);
+  const [consultaDestino, setConsultaDestino] = useState('');
+  const [datosGuardados, setDatosGuardados] = useState(false);
+  const indiceMunicipios = useMemo(
+    () => DEPARTAMENTOS.flatMap((d) => ciudadesDe(d).filter((c) => c !== OTRO_MUNICIPIO).map((c) => ({ ciudad: c, departamento: d, c: plano(c), t: plano(`${c} ${d}`) }))),
+    []
+  );
+  const resultadosDestino = useMemo(() => {
+    const q = plano(consultaDestino);
+    if (q.length < 2) return [];
+    const empieza: typeof indiceMunicipios = [];
+    const contiene: typeof indiceMunicipios = [];
+    for (const m of indiceMunicipios) {
+      if (m.c.startsWith(q)) empieza.push(m);
+      else if (m.t.includes(q)) contiene.push(m);
+    }
+    return [...empieza, ...contiene].slice(0, 8);
+  }, [consultaDestino, indiceMunicipios]);
 
   const quote = quotes.find((q) => q.id === quoteId) ?? null;
   const cupon = useCupon();
@@ -158,6 +181,17 @@ export default function CheckoutPage() {
   // El municipio que ya eligió (en un producto o en su zona de cultivo) llega puesto, y el que elija aquí se recuerda.
   useEffect(() => {
     leerDestino().then((d) => { if (d) setForm((prev) => (prev.departamento ? prev : { ...prev, ...d })); }).catch(() => undefined);
+  }, []);
+  useEffect(() => { if (form.ciudad === OTRO_MUNICIPIO) setListaDestino(true); }, [form.ciudad]);
+  // Quien ya compró aquí encuentra sus datos puestos (solo en este navegador): se puede borrar cuando quiera.
+  useEffect(() => {
+    try {
+      const g = JSON.parse(localStorage.getItem(CLAVE_COMPRADOR) ?? 'null') as Record<string, unknown> | null;
+      if (!g || typeof g !== 'object') return;
+      const t = (k: string) => (typeof g[k] === 'string' ? (g[k] as string).slice(0, 160) : '');
+      setForm((prev) => ({ ...prev, nombreCompleto: prev.nombreCompleto || t('nombreCompleto'), telefono: prev.telefono || t('telefono'), documento: prev.documento || t('documento'), email: prev.email || t('email'), direccion: prev.direccion || t('direccion') }));
+      if (t('nombreCompleto') || t('email')) setDatosGuardados(true);
+    } catch { /* sin almacenamiento o dato dañado */ }
   }, []);
   useEffect(() => {
     if (form.departamento && form.ciudad && form.ciudad !== OTRO_MUNICIPIO) guardarDestino({ departamento: form.departamento, ciudad: form.ciudad });
@@ -340,6 +374,19 @@ export default function CheckoutPage() {
     if (errors[field]) setErrors((prev) => ({ ...prev, [field]: undefined }));
   };
 
+  const elegirMunicipio = (m: { ciudad: string; departamento: string }) => {
+    setForm((prev) => ({ ...prev, departamento: m.departamento, ciudad: m.ciudad, ciudadOtra: '' }));
+    setErrors((prev) => ({ ...prev, departamento: undefined, ciudad: undefined }));
+    setConsultaDestino('');
+    setCambiandoDestino(false);
+  };
+
+  const olvidarDatos = () => {
+    try { localStorage.removeItem(CLAVE_COMPRADOR); } catch { /* sin almacenamiento */ }
+    setForm((prev) => ({ ...prev, nombreCompleto: '', telefono: '', documento: '', email: '', direccion: '' }));
+    setDatosGuardados(false);
+  };
+
   const validarEnvio = (): boolean => {
     const nuevos: Partial<Record<keyof FormData, string>> = {};
     const requeridos = modoEntrega === 'recoger' ? CAMPOS_REQUERIDOS_RECOGER : CAMPOS_REQUERIDOS_DOMICILIO;
@@ -368,7 +415,8 @@ export default function CheckoutPage() {
     if (!validarEnvio()) {
       // En celular los campos quedan muy arriba del botón: se lleva al cliente al primero que falta.
       setTimeout(() => {
-        const falta = document.querySelector<HTMLElement>('.checkout-input[aria-invalid="true"]');
+        // El primero que falta Y se ve: con el buscador de municipio, las listas de departamento y ciudad quedan ocultas.
+        const falta = Array.from(document.querySelectorAll<HTMLElement>('.checkout-input[aria-invalid="true"]')).find((e) => e.offsetParent !== null);
         falta?.focus({ preventScroll: true });
         falta?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }, 50);
@@ -434,6 +482,8 @@ export default function CheckoutPage() {
       // El carrito solo se vacía si el pedido ya quedó confirmado (contra entrega). Si falta pagar, se conserva y
       // se anota el pedido: quien se devuelve sin pagar lo retoma, y se descuenta cuando el pago se aprueba.
       anotarPedidoPorMedir(datos.order.reference);
+      // Para la próxima compra en este celular (solo en el navegador; el cliente ya autorizó el uso de sus datos).
+      try { localStorage.setItem(CLAVE_COMPRADOR, JSON.stringify({ nombreCompleto: form.nombreCompleto, telefono: form.telefono, documento: form.documento, email: form.email, direccion: modoEntrega === 'domicilio' ? form.direccion : '' })); } catch { /* sin almacenamiento */ }
       try { localStorage.removeItem(CLAVE_ENLACE); } catch { /* sin almacenamiento */ }
       if (datos.order.paymentStatus === 'approved') {
         clear();
@@ -584,7 +634,58 @@ export default function CheckoutPage() {
               {modoEntrega === 'domicilio' && (
                 <>
                   <div className="eyebrow paso-titulo">1 · ¿A dónde enviamos?</div>
-                  <div className="checkout-fields-grid campos-destino">
+                  {!listaDestino && (
+                    <div className="destino-buscador" style={{ marginBottom: 18 }}>
+                      {form.departamento && form.ciudad && form.ciudad !== OTRO_MUNICIPIO && !cambiandoDestino ? (
+                        <div className="destino-elegido" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '14px 16px', border: '1px solid var(--border)', borderRadius: 12, background: 'var(--bg-elev)' }}>
+                          <span style={{ fontWeight: 500 }}>📍 {form.ciudad}, {form.departamento}</span>
+                          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setCambiandoDestino(true)}>Cambiar</button>
+                        </div>
+                      ) : (
+                        <>
+                          <label htmlFor="checkout-buscar-municipio" className="checkout-label">
+                            Escribe tu municipio{' '}
+                            {(errors.departamento || errors.ciudad) && <span style={{ color: '#ef4444', textTransform: 'none', letterSpacing: 0 }}>(Elige tu municipio)</span>}
+                          </label>
+                          <input
+                            id="checkout-buscar-municipio"
+                            type="text"
+                            role="combobox"
+                            aria-expanded={resultadosDestino.length > 0}
+                            aria-controls="checkout-municipios"
+                            autoComplete="off"
+                            autoCapitalize="words"
+                            enterKeyHint="search"
+                            placeholder="Ej: Medellín, Bogotá, Cali…"
+                            value={consultaDestino}
+                            onChange={(e) => setConsultaDestino(e.target.value)}
+                            aria-invalid={!!(errors.departamento || errors.ciudad)}
+                            className="checkout-input"
+                            style={{ borderColor: errors.departamento || errors.ciudad ? '#ef4444' : undefined }}
+                          />
+                          {resultadosDestino.length > 0 && (
+                            <ul id="checkout-municipios" role="listbox" style={{ listStyle: 'none', margin: '6px 0 0', padding: 0, border: '1px solid var(--border)', borderRadius: 12, overflow: 'hidden', background: 'var(--bg-elev)' }}>
+                              {resultadosDestino.map((m) => (
+                                <li key={`${m.departamento}-${m.ciudad}`} role="option" aria-selected={false}>
+                                  <button type="button" onClick={() => elegirMunicipio(m)} style={{ width: '100%', textAlign: 'left', padding: '13px 16px', background: 'none', border: 0, borderBottom: '1px solid var(--border)', fontSize: 15, cursor: 'pointer', color: 'var(--fg)' }}>
+                                    <b>{m.ciudad}</b> <span style={{ color: 'var(--fg-dim)' }}>· {m.departamento}</span>
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                          {consultaDestino.trim().length >= 2 && resultadosDestino.length === 0 && (
+                            <p className="checkout-hint" style={{ marginTop: 8 }}>No encontramos ese municipio. Revisa cómo se escribe o elígelo de la lista.</p>
+                          )}
+                        </>
+                      )}
+                      <button type="button" onClick={() => setListaDestino(true)} style={{ background: 'none', border: 0, padding: '8px 0 0', color: 'var(--fg-dim)', fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}>Prefiero elegirlo de la lista</button>
+                    </div>
+                  )}
+                  {listaDestino && (
+                    <button type="button" onClick={() => { setListaDestino(false); setCambiandoDestino(false); }} style={{ background: 'none', border: 0, padding: '0 0 10px', color: 'var(--fg-dim)', fontSize: 13, textDecoration: 'underline', cursor: 'pointer' }}>Mejor lo busco escribiendo</button>
+                  )}
+                  <div className="checkout-fields-grid campos-destino" style={listaDestino ? undefined : { display: 'none' }}>
                     {campo('departamento')}
                     {campo('ciudad')}
                     {eligiendoOtro && (
@@ -675,6 +776,12 @@ export default function CheckoutPage() {
               </div>
 
               <div className="eyebrow paso-titulo paso-datos">{modoEntrega === 'domicilio' ? '2 · Tus datos' : 'Tus datos'}</div>
+              {datosGuardados && (
+                <p className="checkout-hint" style={{ margin: '-4px 0 14px' }}>
+                  Puse tus datos de la última compra en este celular.{' '}
+                  <button type="button" onClick={olvidarDatos} style={{ background: 'none', border: 0, padding: 0, color: 'var(--accent)', textDecoration: 'underline', cursor: 'pointer', fontSize: 'inherit' }}>No son mis datos, borrarlos</button>
+                </p>
+              )}
               <div className="checkout-fields-grid">
                 {CAMPOS.filter((f) => !['departamento', 'ciudad', 'notas'].includes(f.field) && (modoEntrega === 'domicilio' || !f.soloDomicilio)).map((f) => campo(f.field))}
                 {modoEntrega === 'domicilio' && (verNotas || form.notas

@@ -124,6 +124,8 @@ export interface OrderShipment {
   anulada?: boolean;
   /** Última vez que se consultó su estado en el proveedor. */
   consultadaAt?: string;
+  /** Alguien del vivero movió el estado a mano: el seguimiento automático deja de tocar este envío hasta que se le devuelva. */
+  manual?: { at: string; por: string };
   /**
    * Lo que la transportadora facturó de verdad al generar la guía, cuando el
    * proveedor lo informa. `cost` es lo que se le mostró al cliente y no

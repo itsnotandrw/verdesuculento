@@ -102,6 +102,7 @@ function parseConfig(body: Raw): PromoConfig {
     id: texto(p.id, `el id del banner ${i + 1}`, { max: 60 }),
     name: texto(p.name, `el nombre del banner ${i + 1}`, { max: 80 }),
     image: rutaImagen(p.image),
+    imageMobile: p.imageMobile ? rutaImagen(p.imageMobile) : undefined,
     alt: texto(p.alt, 'el texto alternativo', { max: 300 }),
     href: destino(p.href),
     active: p.active === true,

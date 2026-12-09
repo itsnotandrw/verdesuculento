@@ -224,7 +224,7 @@ function Tarjeta({ pedido, ahora, nuevo, abierto, trabajando, alternar, accionar
 }
 
 function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahora: number; trabajando: boolean; accionar: Accionar }) {
-  const [formulario, setFormulario] = useState<'guia' | 'recogida' | null>(null);
+  const [formulario, setFormulario] = useState<'guia' | 'recogida' | 'estado' | 'novedad' | null>(null);
   const [todaLaBitacora, setTodaLaBitacora] = useState(false);
   const envio = pedido.envio;
   const deTransportadora = !pedido.esRecogerEnTienda && envio?.proveedor !== 'local';
@@ -288,12 +288,18 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
             {envio ? 'Cambiar guía' : 'Registrar guía hecha en Envía'}
           </button>
         )}
+        {pedido.pagoEstado === 'approved' && pedido.status !== 'cancelled' && pedido.status !== 'expired' && (
+          <button className="adm-btn line" disabled={trabajando} onClick={() => setFormulario(formulario === 'estado' ? null : 'estado')}>Mover paso a mano</button>
+        )}
+        <button className="adm-btn line" disabled={trabajando} onClick={() => setFormulario(formulario === 'novedad' ? null : 'novedad')}>Anotar novedad</button>
         {telefono && (
           <a className="adm-btn line" href={`https://wa.me/${telefono.length === 10 ? '57' + telefono : telefono}`} target="_blank" rel="noreferrer">WhatsApp al cliente</a>
         )}
       </div>
 
       {formulario === 'recogida' && envio && <FormRecogida carrier={envio.carrier} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (fecha) => { if (await accionar(pedido, 'agendar-recogida', { fecha, desde: 9, hasta: 17, confirmo: true }, 'Recogida agendada')) setFormulario(null); }} />}
+      {formulario === 'estado' && <FormEstado pedido={pedido} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'mover-estado', datos, 'Paso actualizado')) setFormulario(null); }} />}
+      {formulario === 'novedad' && <FormNovedad trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'registrar-novedad', datos, 'Novedad anotada')) setFormulario(null); }} />}
       {formulario === 'guia' && <FormGuia pedido={pedido} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'cambiar-guia', datos, 'Guía registrada')) setFormulario(null); }} />}
 
       <div className="ped-columnas">
@@ -317,6 +323,12 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
               </>
             ) : (
               <p>{envio.carrier} · {envio.statusLabel}</p>
+            )}
+            {envio.manual && (
+              <p className="adm-hint">
+                Movido a mano por {envio.manual.por} ({fechaHora(envio.manual.at)}): el seguimiento automático está en pausa.{' '}
+                <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'volver-automatico', {}, 'Seguimiento automático reactivado')}>Volver al automático</button>
+              </p>
             )}
             {envio.actualCost != null && (
               <p className="adm-hint">Al cliente se le cobró {formatCOP(envio.cost ?? 0)} de envío y la transportadora cobró {formatCOP(envio.actualCost)}.</p>
@@ -395,6 +407,63 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
 
 function fechaHora(iso: string) {
   return new Date(iso).toLocaleString('es-CO', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+}
+
+const PASOS_A_MANO: Array<[string, string]> = [
+  ['picked_up', 'Recogido por la transportadora'],
+  ['in_transit', 'En camino'],
+  ['out_for_delivery', 'En reparto'],
+  ['delivered', 'Entregado'],
+  ['incident', 'Con novedad'],
+  ['returned', 'Devuelto'],
+];
+
+function FormEstado({ pedido, trabajando, cancelar, enviar }: { pedido: Pedido; trabajando: boolean; cancelar: () => void; enviar: (datos: Record<string, unknown>) => void }) {
+  const [estado, setEstado] = useState('delivered');
+  const [nota, setNota] = useState('');
+  const obligatoria = estado === 'incident' || estado === 'returned';
+  return (
+    <form className="ped-form" onSubmit={(e) => { e.preventDefault(); enviar({ estado, nota }); }}>
+      <p><b>Mover el pedido a mano (opcional)</b></p>
+      <p className="adm-hint">
+        Úsalo si algo se entregó o pasó y el sistema no lo reflejó. Queda en la historia del pedido con tu nombre, el cliente lo ve en su seguimiento y la consulta automática de este envío se pausa para que no deshaga lo que anotes (la puedes reactivar).
+        {pedido.envio ? '' : ' Este pedido aún no tiene envío: se crea uno «a mano».'}
+      </p>
+      <div className="ped-campos">
+        <label className="adm-field"><span className="adm-label">Marcar como</span>
+          <select className="adm-select" value={estado} onChange={(e) => setEstado(e.target.value)}>
+            {PASOS_A_MANO.map(([valor, texto]) => <option key={valor} value={valor}>{texto}</option>)}
+          </select>
+        </label>
+        <label className="adm-field" style={{ gridColumn: '1 / -1' }}><span className="adm-label">Nota {obligatoria ? '(obligatoria)' : '(opcional)'}</span>
+          <textarea className="adm-input" rows={3} maxLength={400} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej: Lo recibió la vecina; la transportadora no actualizó el sistema." required={obligatoria} />
+        </label>
+      </div>
+      <div className="adm-row">
+        <button className="adm-btn" type="submit" disabled={trabajando}>{trabajando ? 'Guardando…' : 'Guardar paso'}</button>
+        <button className="adm-btn line" type="button" onClick={cancelar}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
+function FormNovedad({ trabajando, cancelar, enviar }: { trabajando: boolean; cancelar: () => void; enviar: (datos: Record<string, unknown>) => void }) {
+  const [nota, setNota] = useState('');
+  const [alerta, setAlerta] = useState(false);
+  return (
+    <form className="ped-form" onSubmit={(e) => { e.preventDefault(); enviar({ nota, comoAlerta: alerta }); }}>
+      <p><b>Anotar una novedad en este pedido</b></p>
+      <p className="adm-hint">Queda escrita en la historia del pedido con tu nombre y la fecha. No cambia el estado ni avisa al cliente.</p>
+      <label className="adm-field"><span className="adm-label">¿Qué pasó?</span>
+        <textarea className="adm-input" rows={3} maxLength={500} value={nota} onChange={(e) => setNota(e.target.value)} placeholder="Ej: El cliente pidió cambiar la dirección por WhatsApp; llegó con una planta rota…" required />
+      </label>
+      <label className="ped-check"><input type="checkbox" checked={alerta} onChange={(e) => setAlerta(e.target.checked)} /> Dejarla en rojo como pendiente hasta que alguien la revise</label>
+      <div className="adm-row">
+        <button className="adm-btn" type="submit" disabled={trabajando}>{trabajando ? 'Guardando…' : 'Anotar novedad'}</button>
+        <button className="adm-btn line" type="button" onClick={cancelar}>Cancelar</button>
+      </div>
+    </form>
+  );
 }
 
 function FormRecogida({ carrier, trabajando, cancelar, enviar }: { carrier: string; trabajando: boolean; cancelar: () => void; enviar: (fecha: string) => void }) {

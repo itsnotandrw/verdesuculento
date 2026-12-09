@@ -35,7 +35,22 @@ export default function PaginaAdmin() {
     const r = await fetch('/api/admin/promociones', { cache: 'no-store' });
     if (r.status === 401) return router.push('/admin/login?next=/admin/pagina');
     const d = await r.json();
-    setConfig(d.config); setEditable(Boolean(d.editable));
+    const cfg = d.config as PromoConfig;
+    // Un banner cuya fecha de fin ya pasó se apaga solo: así no queda «Activo» un banner que ya no se muestra.
+    const ahora = new Date();
+    const vencidos = cfg.promotions.filter((b) => b.active && estadoDe(b, ahora) === 'finalizada');
+    if (vencidos.length > 0) {
+      const apagado = { ...cfg, promotions: cfg.promotions.map((b) => (vencidos.includes(b) ? { ...b, active: false } : b)) };
+      setConfig(apagado); setEditable(Boolean(d.editable));
+      if (d.editable) {
+        fetch('/api/admin/promociones', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify(apagado) })
+          .then((x) => x.json().then((y) => ({ ok: x.ok, y })))
+          .then(({ ok, y }) => { if (ok) { setConfig(y.config); toast(vencidos.length === 1 ? `«${vencidos[0].name}» ya venció y se apagó solo.` : `${vencidos.length} banners ya vencieron y se apagaron solos.`); } else setSucio(true); })
+          .catch(() => setSucio(true));
+      }
+      return;
+    }
+    setConfig(cfg); setEditable(Boolean(d.editable));
   }, [router]);
   useEffect(() => { cargar().catch(() => toast('No se pudo cargar', 'bad')); }, [cargar]);
 
@@ -46,11 +61,11 @@ export default function PaginaAdmin() {
   const ahora = new Date();
   const activos = banners.filter((b) => estadoDe(b, ahora) === 'activa').length;
 
-  const subir = async (i: number, file: File) => {
-    setSubiendo(banners[i].id);
+  const subir = async (i: number, file: File, cual: 'image' | 'imageMobile' = 'image') => {
+    setSubiendo(`${banners[i].id}:${cual}`);
     try {
       const url = await subirImagen(file);
-      set(i, { image: url }); toast('Imagen subida');
+      set(i, { [cual]: url }); toast(cual === 'image' ? 'Imagen de computador subida' : 'Imagen de celular subida');
     } catch (e) { toast(e instanceof Error ? e.message : 'Error al subir', 'bad'); } finally { setSubiendo(null); }
   };
 
@@ -101,8 +116,17 @@ export default function PaginaAdmin() {
                 </div>
               </div>
               <div className="adm-row">
-                <label className="adm-btn line sm"><ImagePlus size={15} />{subiendo === b.id ? 'Subiendo…' : 'Subir imagen'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(ev) => ev.target.files?.[0] && subir(i, ev.target.files[0])} /></label>
-                <input className="adm-input" style={{ flex: 1, minWidth: 220 }} value={b.image} onChange={(ev) => set(i, { image: ev.target.value })} placeholder="o ruta / URL de la imagen" aria-label="Imagen" />
+                <label className="adm-btn line sm"><ImagePlus size={15} />{subiendo === `${b.id}:image` ? 'Subiendo…' : 'Imagen para computador'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(ev) => ev.target.files?.[0] && subir(i, ev.target.files[0], 'image')} /></label>
+                <input className="adm-input" style={{ flex: 1, minWidth: 220 }} value={b.image} onChange={(ev) => set(i, { image: ev.target.value })} placeholder="o ruta / URL de la imagen" aria-label="Imagen de computador" />
+              </div>
+              <div className="adm-row" style={{ alignItems: 'center' }}>
+                {b.imageMobile && (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={b.imageMobile} alt="" style={{ width: 84, height: 84, objectFit: 'cover', borderRadius: 8, border: '1px solid var(--a-line)', background: 'var(--a-card-2)' }} />
+                )}
+                <label className="adm-btn line sm"><ImagePlus size={15} />{subiendo === `${b.id}:imageMobile` ? 'Subiendo…' : b.imageMobile ? 'Cambiar imagen de celular' : 'Imagen para celular'}<input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(ev) => ev.target.files?.[0] && subir(i, ev.target.files[0], 'imageMobile')} /></label>
+                {b.imageMobile && <button className="adm-btn danger sm" onClick={() => set(i, { imageMobile: undefined })}><Trash2 size={15} />Quitar la de celular</button>}
+                {!b.imageMobile && <span className="adm-hint">Sin imagen de celular: se ve la de computador.</span>}
               </div>
               <div className="adm-row">
                 <label className="adm-row" style={{ gap: 8 }}>Desde<input type="datetime-local" className="adm-input" style={{ width: 'auto' }} value={aLocal(b.startsAt)} onChange={(ev) => set(i, { startsAt: aIso(ev.target.value) })} /></label>
@@ -116,7 +140,10 @@ export default function PaginaAdmin() {
       </div>
 
       <button className="adm-btn line" style={{ marginTop: 14 }} onClick={() => { setConfig({ ...config, promotions: [...banners, { id: `banner-${Math.random().toString(36).slice(2, 8)}`, name: 'Nuevo banner', image: '/promos/black-friday-30.jpeg', alt: 'Promoción', href: '/catalogo', active: false }] }); setSucio(true); }}><Plus size={16} />Agregar banner</button>
-      <p className="adm-hint" style={{ marginTop: 12 }}>Tamaño recomendado: 3200 × 1056 px (proporción 3:1) en JPG o WebP. Los cupones y las campañas se gestionan en <Link className="adm-link" href="/admin/promociones">Promociones</Link>.</p>
+      {banners.some((b) => b.imageMobile) && !banners.every((b) => b.imageMobile) && (
+        <div className="adm-alert" style={{ marginTop: 12 }}><AlertTriangle size={18} /><span>Algunos banners tienen imagen de celular y otros no. Mientras falte en alguno, <b>en el celular se verán todos con la imagen de computador</b>. Súbela en todos para que el celular use las suyas.</span></div>
+      )}
+      <p className="adm-hint" style={{ marginTop: 12 }}>Computador: 3200 × 1056 px (proporción 3:1) en JPG o WebP. <b>Celular: 1080 × 1080 px (cuadrada)</b>; solo se usa cuando todos los banners tienen la suya, y entonces el banner se ve cuadrado en el celular. Los cupones y las campañas se gestionan en <Link className="adm-link" href="/admin/promociones">Promociones</Link>.</p>
     </>
   );
 }

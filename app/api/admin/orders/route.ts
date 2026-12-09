@@ -69,6 +69,7 @@ function resumen(order: Order) {
           proveedor: order.shipment.provider,
           pickup: order.shipment.pickup,
           anulada: order.shipment.anulada,
+          manual: order.shipment.manual,
           consultadaAt: order.shipment.consultadaAt,
           creadaAt: order.shipment.createdAt,
           carrierCode: order.shipment.carrierCode ?? order.selectedQuote.id.split(':')[1],

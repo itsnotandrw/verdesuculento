@@ -16,6 +16,11 @@ export interface Promotion {
   name: string;
   /** Imagen del banner (proporción ~3:1, p. ej. 1600x528). Ruta local o /api/media/<id>. */
   image: string;
+  /**
+   * Imagen para celular (cuadrada, p. ej. 1080×1080). Si TODOS los banners activos la tienen, en el celular el carrusel se
+   * ve cuadrado con esas imágenes; si falta en alguno, el celular usa la de computador.
+   */
+  imageMobile?: string;
   alt: string;
   /** A dónde lleva el clic en el banner. */
   href: string;

@@ -7,6 +7,8 @@
  * que poder reconstruir qué pasó.
  *
  * Acciones: aprobar | rechazar | reintentar-pago | reintentar-guia | conciliar | anular-guia | agendar-recogida |
+
+ *           mover-estado | volver-automatico | registrar-novedad |
  *           cambiar-guia | actualizar-envio | marcar-prueba | quitar-prueba | eliminar (solo pedidos marcados como prueba)
  */
 
@@ -23,6 +25,9 @@ import {
   eliminarPedido,
   marcarPrueba,
   marcarRecogido,
+  moverEstadoManual,
+  registrarNovedad,
+  volverAlSeguimientoAutomatico,
   rechazarPago,
   reintentarPago,
 } from '@/lib/orders/orchestrator';
@@ -33,7 +38,7 @@ import { TRANSPORTADORAS_GUIA } from '@/lib/shipping/constants';
 
 export const dynamic = 'force-dynamic';
 
-const ACCIONES = ['aprobar', 'rechazar', 'reintentar-pago', 'reintentar-guia', 'conciliar', 'marcar-recogido', 'resolver-alerta', 'anular-guia', 'agendar-recogida', 'cambiar-guia', 'actualizar-envio', 'marcar-prueba', 'quitar-prueba', 'eliminar'] as const;
+const ACCIONES = ['aprobar', 'rechazar', 'reintentar-pago', 'reintentar-guia', 'conciliar', 'marcar-recogido', 'resolver-alerta', 'anular-guia', 'agendar-recogida', 'cambiar-guia', 'actualizar-envio', 'mover-estado', 'volver-automatico', 'registrar-novedad', 'marcar-prueba', 'quitar-prueba', 'eliminar'] as const;
 type Accion = (typeof ACCIONES)[number];
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
@@ -140,6 +145,21 @@ export async function POST(request: Request, { params }: { params: { id: string 
         resultado = await cambiarGuia(pedido.id, quien, { trackingNumber, carrierCode, carrier, recogida, avisarCliente: body.avisarCliente === true });
         break;
       }
+
+      case 'mover-estado': {
+        const estado = texto(body.estado, 'el estado', { max: 20 }) as Parameters<typeof moverEstadoManual>[2];
+        const nota = texto(body.nota, 'la nota', { max: 400, requerido: false }) || undefined;
+        resultado = await moverEstadoManual(pedido.id, quien, estado, nota);
+        break;
+      }
+
+      case 'volver-automatico':
+        resultado = await volverAlSeguimientoAutomatico(pedido.id, quien);
+        break;
+
+      case 'registrar-novedad':
+        resultado = await registrarNovedad(pedido.id, quien, texto(body.nota, 'la novedad', { max: 500 }), body.comoAlerta === true);
+        break;
 
       case 'actualizar-envio':
         try {

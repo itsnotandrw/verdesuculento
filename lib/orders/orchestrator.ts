@@ -64,6 +64,7 @@ export class OrderError extends Error {
       | 'guia_no_modificable'
       | 'recogida_invalida'
       | 'no_es_prueba'
+      | 'nota_requerida'
   ) {
     super(message);
     this.name = 'OrderError';
@@ -826,7 +827,7 @@ const CADA_MS = 5 * 60_000;
 /** Consulta una guía y aplica lo que cambió. Devuelve `true` si el pedido quedó distinto. */
 export async function actualizarSeguimiento(pedido: Order): Promise<boolean> {
   const proveedor = shippingProvider();
-  if (!esGuiaDeTransportadora(pedido)) return false;
+  if (!esGuiaDeTransportadora(pedido) || pedido.shipment!.manual) return false; // movido a mano: no se pisa
   const guia = pedido.shipment!.trackingNumber;
 
   const consulta = proveedor.consultar
@@ -884,7 +885,7 @@ export async function sincronizarSeguimientos(max = 20, edadMinimaMs = CADA_MS):
   const edad = (o: Order) => ahora - new Date(o.shipment!.consultadaAt ?? 0).getTime();
   const todos = await orders.list({ limite: 500 });
   const enCurso = todos
-    .filter((o) => esGuiaDeTransportadora(o) && !o.shipment!.anulada && !['delivered', 'returned'].includes(o.shipment!.status))
+    .filter((o) => esGuiaDeTransportadora(o) && !o.shipment!.manual && !o.shipment!.anulada && !['delivered', 'returned'].includes(o.shipment!.status))
     .filter((o) => edad(o) >= edadMinimaMs)
     .sort((a, b) => edad(b) - edad(a))
     .slice(0, max);
@@ -1011,7 +1012,7 @@ function codigoTransportadora(pedido: Order): string {
 }
 
 /** ¿La guía es de una transportadora real (no recoger en tienda ni entrega el mismo día)? */
-const esGuiaDeTransportadora = (p: Order) => Boolean(p.shipment) && p.shipment!.provider !== 'pickup' && p.shipment!.provider !== 'local';
+const esGuiaDeTransportadora = (p: Order) => Boolean(p.shipment) && p.shipment!.provider !== 'pickup' && p.shipment!.provider !== 'local' && p.shipment!.provider !== 'manual';
 
 /**
  * Anula la guía de un pedido que aún no fue recogido por la transportadora. Deja el rastro en `guiasAnuladas` y en la
@@ -1148,6 +1149,65 @@ export async function eliminarPedido(orderId: string, quien: string): Promise<Or
   if (pedido.coupon && !pedido.reservaDevuelta) await liberarUsoCupon(pedido.coupon.id);
   console.info(`[pedidos] ${quien} eliminó el pedido de prueba ${pedido.reference}.`);
   return pedido;
+}
+
+// ------------------------------------------------ estado a mano y novedades
+
+const ESTADOS_A_MANO: ShipmentStatus[] = ['created', 'picked_up', 'in_transit', 'out_for_delivery', 'delivered', 'incident', 'returned'];
+
+/**
+ * Mueve el envío de un pedido a mano, para cuando algo se entregó (o falló) y la automatización no lo reflejó. Deja el
+ * rastro en la bitácora y en el seguimiento que ve el cliente, y pausa la consulta automática de ese envío para que no
+ * deshaga lo anotado (se puede devolver con `volverAlSeguimientoAutomatico`). Sin envío (pagado y nunca despachado) crea
+ * uno «a mano».
+ */
+export async function moverEstadoManual(orderId: string, quien: string, estado: ShipmentStatus, nota?: string): Promise<Order | null> {
+  if (!ESTADOS_A_MANO.includes(estado)) throw new OrderError('Ese estado no es válido.', 'estado_invalido');
+  const pedido = await orders.byId(orderId);
+  if (!pedido) throw new OrderError('Pedido no encontrado.', 'pedido_no_encontrado');
+  if (pedido.payment.status !== 'approved') throw new OrderError('El pedido no tiene el pago aprobado.', 'guia_no_modificable');
+  const detalle = (nota ?? '').trim().slice(0, 400);
+  if ((estado === 'incident' || estado === 'returned') && !detalle) throw new OrderError('Cuenta qué pasó: la novedad queda anotada en el pedido.', 'nota_requerida');
+
+  return orders.update(orderId, (order) => {
+    const ahora = new Date().toISOString();
+    const etiqueta = etiquetaEnvio(estado);
+    if (!order.shipment) {
+      order.shipment = {
+        provider: 'manual', status: estado, carrier: order.selectedQuote.carrier, service: order.selectedQuote.service,
+        cost: order.selectedQuote.cost, trackingNumber: order.reference, createdAt: ahora,
+      };
+    } else {
+      order.shipment.status = estado;
+      if (order.shipment.anulada) order.shipment.anulada = undefined; // lo que se anota a mano manda sobre «guía cancelada»
+    }
+    order.shipment.manual = { at: ahora, por: quien };
+    order.tracking.push({ status: estado, description: `${etiqueta}${detalle ? `: ${detalle}` : ''}`, occurredAt: ahora });
+    order.status = derivarEstado(order.payment, order.shipment);
+    registrar(order, { type: 'estado_manual', actor: 'admin', message: `${quien} marcó el envío como «${etiqueta}» a mano${detalle ? `: ${detalle}` : ''}.` });
+    return order;
+  });
+}
+
+/** Devuelve el envío al seguimiento de la transportadora (deja de ser «a mano»). */
+export async function volverAlSeguimientoAutomatico(orderId: string, quien: string): Promise<Order | null> {
+  return orders.update(orderId, (order) => {
+    if (!order.shipment?.manual) return order;
+    order.shipment.manual = undefined;
+    registrar(order, { type: 'seguimiento_automatico', actor: 'admin', message: `${quien} devolvió el envío al seguimiento automático de la transportadora.` });
+    return order;
+  });
+}
+
+/** Anota una novedad en el pedido (queda en la historia). Con `comoAlerta`, además queda en rojo hasta que alguien la revise. */
+export async function registrarNovedad(orderId: string, quien: string, nota: string, comoAlerta: boolean): Promise<Order | null> {
+  const texto = nota.trim().slice(0, 500);
+  if (!texto) throw new OrderError('Escribe qué pasó.', 'nota_requerida');
+  return orders.update(orderId, (order) => {
+    registrar(order, { type: 'novedad', actor: 'admin', message: `Novedad anotada por ${quien}: ${texto}` });
+    if (comoAlerta) order.alerta = `Novedad: ${texto}`;
+    return order;
+  });
 }
 
 // -------------------------------------------------------------- expiración

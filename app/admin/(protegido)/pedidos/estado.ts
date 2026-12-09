@@ -31,6 +31,8 @@ export interface Pedido {
     status: string;
     statusLabel: string;
     anulada?: boolean;
+    /** Movido a mano: el seguimiento automático no lo toca. */
+    manual?: { at: string; por: string };
     creadaAt: string;
     consultadaAt?: string;
     ultimo?: { description: string; occurredAt: string };

@@ -271,7 +271,7 @@ export default function OrderStatus({
 
             {instrucciones.qrUrl ? (
               <>
-                {/* Valor exacto, grande: el QR no lo trae, quien paga debe escribirlo. */}
+                {/* Valor exacto, grande: ni la llave ni el QR lo traen, quien paga debe escribirlo. */}
                 <div style={{ textAlign: 'center', marginBottom: 18 }}>
                   <div className="pay-field-label">Paga exactamente</div>
                   <div className="display" style={{ fontSize: 'clamp(40px, 11vw, 56px)', lineHeight: 1.05, margin: '4px 0 10px' }}>{formatCOP(pedido.total)}</div>
@@ -280,22 +280,64 @@ export default function OrderStatus({
                   </button>
                 </div>
 
-                <div className="pay-qr" style={{ background: '#fff', borderRadius: 16, padding: 10, width: 'min(300px, 100%)', margin: '0 auto 14px', boxShadow: '0 2px 14px rgba(0,0,0,0.12)' }}>
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={instrucciones.qrUrl} alt="Código QR para pagar con Bre-B" width={280} height={280} style={{ display: 'block', width: '100%', height: 'auto' }} />
+                {/* CELULAR: lo más fácil es copiar la llave y pegarla en la app (el QR no se puede escanear desde la misma pantalla). */}
+                <div className="solo-celular">
+                  <div className="pay-field" style={{ marginBottom: 12 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div className="pay-field-label">Llave Bre-B · {instrucciones.keyType}</div>
+                      <div className="pay-field-value">{instrucciones.brebKey}</div>
+                    </div>
+                    <button className={`pay-copy ${copiado === 'llave' ? 'done' : ''}`} onClick={() => copiar(instrucciones.brebKey, 'llave')}>
+                      {copiado === 'llave' ? '✓ Copiada' : 'Copiar llave'}
+                    </button>
+                  </div>
+                  <ol style={{ margin: '0 0 16px', paddingLeft: 22, listStyle: 'decimal', lineHeight: 1.65, fontSize: 14, color: 'var(--fg-dim)' }}>
+                    <li>Toca <b>Copiar llave</b>.</li>
+                    <li>Abre tu app (Nequi, Bancolombia, Daviplata o tu banco) y elige <b>Enviar plata</b> o <b>Transferir</b> con <b>Bre-B</b>.</li>
+                    <li>Pega la llave y escribe <b>{formatCOP(pedido.total)}</b>. Verás el nombre «{instrucciones.holder}».</li>
+                    <li>Confirma el pago y vuelve aquí a pulsar «Ya hice el pago».</li>
+                  </ol>
+                  <details style={{ marginBottom: 14, fontSize: 13, color: 'var(--fg-dim)' }}>
+                    <summary style={{ cursor: 'pointer' }}>¿Prefieres pagar con QR?</summary>
+                    <div style={{ marginTop: 12 }}>
+                      <div className="pay-qr" style={{ background: '#fff', borderRadius: 16, padding: 10, width: 'min(280px, 100%)', margin: '0 auto 12px', boxShadow: '0 2px 14px rgba(0,0,0,0.12)' }}>
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={instrucciones.qrUrl} alt="Código QR para pagar con Bre-B" width={260} height={260} loading="lazy" style={{ display: 'block', width: '100%', height: 'auto' }} />
+                      </div>
+                      <p style={{ marginBottom: 10 }}>Guárdalo en tu galería y súbelo desde tu app: <b>Pagar con QR</b> → «desde la galería» o «subir imagen».</p>
+                      <a className="btn btn-ghost btn-sm" href={`${instrucciones.qrUrl}?descargar=1`} download="qr-pago-verde-suculento.png">Guardar el QR en mi celular</a>
+                    </div>
+                  </details>
                 </div>
 
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 18 }}>
-                  <a className="btn btn-ghost btn-sm" href={`${instrucciones.qrUrl}?descargar=1`} download="qr-pago-verde-suculento.png">Guardar el QR en mi celular</a>
+                {/* COMPUTADOR: se escanea con el celular. */}
+                <div className="solo-pc">
+                  <div className="pay-qr" style={{ background: '#fff', borderRadius: 16, padding: 10, width: 'min(300px, 100%)', margin: '0 auto 14px', boxShadow: '0 2px 14px rgba(0,0,0,0.12)' }}>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={instrucciones.qrUrl} alt="Código QR para pagar con Bre-B" width={280} height={280} style={{ display: 'block', width: '100%', height: 'auto' }} />
+                  </div>
+                  <ol style={{ margin: '0 0 18px', paddingLeft: 22, listStyle: 'decimal', lineHeight: 1.65, fontSize: 14, color: 'var(--fg-dim)' }}>
+                    <li>Abre tu app: Nequi, Bancolombia, Daviplata o cualquier banco con Bre-B.</li>
+                    <li>Elige <b>Pagar con QR</b> y escanea este código con la cámara de tu app.</li>
+                    <li>Escribe el valor exacto: <b>{formatCOP(pedido.total)}</b>.</li>
+                    <li>Confirma el pago y vuelve aquí a pulsar «Ya hice el pago».</li>
+                  </ol>
+                  <details style={{ marginBottom: 14, fontSize: 13, color: 'var(--fg-dim)' }}>
+                    <summary style={{ cursor: 'pointer' }}>¿No puedes escanear? Paga con la llave</summary>
+                    <div style={{ marginTop: 10 }}>
+                      <div className="pay-field">
+                        <div style={{ minWidth: 0 }}>
+                          <div className="pay-field-label">Llave · {instrucciones.keyType}</div>
+                          <div className="pay-field-value">{instrucciones.brebKey}</div>
+                        </div>
+                        <button className={`pay-copy ${copiado === 'llave' ? 'done' : ''}`} onClick={() => copiar(instrucciones.brebKey, 'llave')}>
+                          {copiado === 'llave' ? '✓ Copiada' : 'Copiar'}
+                        </button>
+                      </div>
+                      <p style={{ marginTop: 8 }}>En tu app verás el nombre <strong style={{ color: 'var(--fg)' }}>{instrucciones.holder}</strong> · {instrucciones.bank}. Escribe el mismo valor y la referencia de abajo.</p>
+                    </div>
+                  </details>
                 </div>
-
-                <ol style={{ margin: '0 0 18px', paddingLeft: 22, listStyle: 'decimal', lineHeight: 1.65, fontSize: 14, color: 'var(--fg-dim)' }}>
-                  <li>Abre tu app: Nequi, Bancolombia, Daviplata o cualquier banco con Bre-B.</li>
-                  <li className="solo-pc">Elige <b>Pagar con QR</b> y escanea este código con la cámara de tu app.</li>
-                  <li className="solo-celular">Elige <b>Pagar con QR</b> y sube el QR que guardaste (opción «desde la galería» o «subir imagen»).</li>
-                  <li>Escribe el valor exacto: <b>{formatCOP(pedido.total)}</b>.</li>
-                  <li>Confirma el pago y vuelve aquí a pulsar «Ya hice el pago».</li>
-                </ol>
 
                 <div className="pay-field">
                   <div style={{ minWidth: 0 }}>
@@ -306,22 +348,6 @@ export default function OrderStatus({
                     {copiado === 'ref' ? '✓ Copiada' : 'Copiar'}
                   </button>
                 </div>
-
-                <details style={{ marginTop: 14, fontSize: 13, color: 'var(--fg-dim)' }}>
-                  <summary style={{ cursor: 'pointer' }}>¿No puedes escanear? Paga con la llave</summary>
-                  <div style={{ marginTop: 10 }}>
-                    <div className="pay-field">
-                      <div style={{ minWidth: 0 }}>
-                        <div className="pay-field-label">Llave · {instrucciones.keyType}</div>
-                        <div className="pay-field-value">{instrucciones.brebKey}</div>
-                      </div>
-                      <button className={`pay-copy ${copiado === 'llave' ? 'done' : ''}`} onClick={() => copiar(instrucciones.brebKey, 'llave')}>
-                        {copiado === 'llave' ? '✓ Copiada' : 'Copiar'}
-                      </button>
-                    </div>
-                    <p style={{ marginTop: 8 }}>En tu app verás el nombre <strong style={{ color: 'var(--fg)' }}>{instrucciones.holder}</strong> · {instrucciones.bank}. Escribe el mismo valor y la referencia de arriba.</p>
-                  </div>
-                </details>
                 <div style={{ marginTop: 14 }}>
                   <span className="mono" style={{ fontSize: 11.5, color: 'var(--fg-mute)' }}>
                     Tienes hasta el {fecha(pedido.expiresAt)} para completar el pago.
