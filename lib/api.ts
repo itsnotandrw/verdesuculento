@@ -87,7 +87,7 @@ export function lineasCarrito(valor: unknown): Array<{ productId: string; color:
       productId: texto(l.productId, 'el producto', { max: 40 }),
       color: texto(l.color, 'la variedad', { max: 60, requerido: false }),
       size: texto(l.size, 'la presentación', { max: 60, requerido: false }),
-      qty: entero(l.qty ?? 1, 'La cantidad', 1, 99),
+      qty: entero(l.qty ?? 1, 'La cantidad', 1, 999),
     };
   });
 }

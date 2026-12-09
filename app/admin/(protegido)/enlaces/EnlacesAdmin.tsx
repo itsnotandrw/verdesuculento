@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 import { formatCOP } from '@/data/catalog';
-import { crearEnlace, type LineaEnlace } from '@/lib/enlace-compra';
+import { crearEnlace, MAX_CANTIDAD, type LineaEnlace } from '@/lib/enlace-compra';
 
 interface Producto { id: string; nombre: string; precio: number; colores: string[]; tallas: string[] }
 interface Props {
@@ -22,7 +22,7 @@ export default function EnlacesAdmin({ tienda, productos, cupones, rapidas }: Pr
 
   const porId = new Map(productos.map((p) => [p.id, p]));
   const palabras = plano(busqueda).split(/\s+/).filter(Boolean);
-  const encontrados = palabras.length ? productos.filter((p) => palabras.every((x) => plano(p.nombre).includes(x))).slice(0, 8) : [];
+  const encontrados = palabras.length ? productos.filter((p) => palabras.every((x) => plano(p.nombre).includes(x))).slice(0, 12) : [];
   const enlace = lineas.length ? crearEnlace(tienda, lineas, cupon) : '';
   const total = lineas.reduce((s, l) => s + (porId.get(l.id)?.precio ?? 0) * l.cantidad, 0);
   const mensaje = `¡Listo! Aquí tienes tu pedido:\n${lineas.map((l) => `• ${l.cantidad} × ${porId.get(l.id)?.nombre}`).join('\n')}\nSolo pones tus datos, ves el valor del envío y pagas:\n${enlace}`;
@@ -44,7 +44,7 @@ export default function EnlacesAdmin({ tienda, productos, cupones, rapidas }: Pr
         {encontrados.map((p) => (
           <div key={p.id} className="adm-row" style={{ justifyContent: 'space-between', gap: 10 }}>
             <span style={{ minWidth: 0 }}>{p.nombre} · <b>{formatCOP(p.precio)}</b></span>
-            <button type="button" className="adm-btn sm ghost" onClick={() => { setLineas((l) => (l.some((x) => x.id === p.id) ? l : [...l, { id: p.id, color: 0, talla: 0, cantidad: 1 }])); setBusqueda(''); }}>Agregar</button>
+            <button type="button" className="adm-btn sm ghost" onClick={() => { setLineas((l) => [...l, { id: p.id, color: 0, talla: 0, cantidad: 1 }]); setBusqueda(''); }}>Agregar</button>
           </div>
         ))}
         {palabras.length > 0 && encontrados.length === 0 && <p className="adm-hint">No hay productos disponibles con ese nombre.</p>}
@@ -52,11 +52,11 @@ export default function EnlacesAdmin({ tienda, productos, cupones, rapidas }: Pr
         {lineas.map((l, i) => {
           const p = porId.get(l.id)!;
           return (
-            <div key={l.id} className="adm-row" style={{ gap: 10, flexWrap: 'wrap', borderTop: '1px solid var(--a-line)', paddingTop: 12 }}>
+            <div key={`${l.id}-${i}`} className="adm-row" style={{ gap: 10, flexWrap: 'wrap', borderTop: '1px solid var(--a-line)', paddingTop: 12 }}>
               <b style={{ flex: '1 1 220px', minWidth: 0 }}>{p.nombre}</b>
               {p.colores.length > 1 && <select className="adm-select" style={{ width: 'auto' }} aria-label="Variedad" value={l.color} onChange={(e) => cambiar(i, { color: Number(e.target.value) })}>{p.colores.map((c, j) => <option key={c} value={j}>{c}</option>)}</select>}
               {p.tallas.length > 1 && <select className="adm-select" style={{ width: 'auto' }} aria-label="Presentación" value={l.talla} onChange={(e) => cambiar(i, { talla: Number(e.target.value) })}>{p.tallas.map((t, j) => <option key={t} value={j}>{t}</option>)}</select>}
-              <input className="adm-input" style={{ width: 80 }} type="number" min={1} max={99} aria-label="Cantidad" value={l.cantidad} onChange={(e) => cambiar(i, { cantidad: Math.max(1, Math.min(99, Math.floor(Number(e.target.value)) || 1)) })} />
+              <input className="adm-input" style={{ width: 80 }} type="number" inputMode="numeric" min={1} max={MAX_CANTIDAD} aria-label="Cantidad" value={l.cantidad} onChange={(e) => cambiar(i, { cantidad: Math.max(1, Math.min(MAX_CANTIDAD, Math.floor(Number(e.target.value)) || 1)) })} />
               <button type="button" className="adm-btn sm danger" onClick={() => setLineas((x) => x.filter((_, j) => j !== i))}>Quitar</button>
             </div>
           );
