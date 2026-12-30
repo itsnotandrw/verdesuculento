@@ -256,7 +256,7 @@ export default function ProductForm({ modo, inicial, stockInicial }: Props) {
         <div>
           <div className="checkout-label" style={{ marginBottom: 4 }}>Datos de envío del paquete (por unidad)</div>
           <p style={{ fontSize: 12.5, color: 'var(--fg-dim)', margin: '0 0 10px', lineHeight: 1.5 }}>
-            Servientrega, Interrapidísimo, Coordinadora y Envía cobran por el mayor entre el peso real y el peso volumétrico (largo × ancho × alto ÷ 6000), y exigen
+            Servientrega, Interrapidísimo y TCC cobran por el mayor entre el peso real y el peso volumétrico (largo × ancho × alto ÷ 6000), y exigen
             las medidas del paquete ya empacado. El valor declarado (seguro) se toma del precio del producto.
           </p>
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 10 }} className="adm-logi-grid">

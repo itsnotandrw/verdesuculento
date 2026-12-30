@@ -1,10 +1,9 @@
 /**
  * Limpieza de textos importados de Mercado Libre.
  *
- * La tienda NO ofrece envío gratis (decisión del cliente, ver lib/env.ts), pero varias publicaciones y preguntas
- * traídas de Mercado Libre lo prometen: el comprador ve un cobro que no esperaba y es publicidad engañosa. El
- * catálogo vive en Redis, así que se limpia al leerlo y no en data/catalog.ts. Si algún día se ofrece envío gratis,
- * hay que quitar estas dos funciones.
+ * La tienda solo da envío gratis desde cierto valor de compra (lib/beneficios.ts), pero varias publicaciones y preguntas
+ * traídas de Mercado Libre lo prometen siempre: el comprador ve un cobro que no esperaba y es publicidad engañosa. El
+ * catálogo vive en Redis, así que se limpia al leerlo y no en data/catalog.ts.
  */
 
 const ENVIO_GRATIS = String.raw`env[ií]os?\s+(?:totalmente\s+|completamente\s+)?(?:gratis|gratuitos?)`;

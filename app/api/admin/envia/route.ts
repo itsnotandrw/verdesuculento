@@ -12,7 +12,7 @@
 import { ValidationError, autorizarAdmin, cuerpo, fail, fallo, ok, texto } from '@/lib/api';
 import { env } from '@/lib/env';
 import { baseUrl } from '@/lib/seo';
-import { diagnosticoTransportadoras, listarWebhooksEnvia, registrarWebhookEnvia } from '@/lib/shipping/providers/envia';
+import { diagnosticoTransportadoras, listarWebhooksEnvia, registrarWebhookEnvia, transportadoras } from '@/lib/shipping/providers/envia';
 import { DestinoNoResueltoError } from '@/lib/shipping/types';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
         proveedorActivo: env.shipping.provider,
         enviaConfigurado: Boolean(env.shipping.envia.token),
         ambiente: enProduccion() ? 'produccion' : 'pruebas',
-        transportadoras: (env.shipping.envia.carriers || 'tcc,interRapidisimo,serviEntrega,coordinadora').split(',').map((c) => c.trim()).filter(Boolean),
+        transportadoras: transportadoras(),
         origen: { ciudad: env.shipping.origin.ciudad, departamento: env.shipping.origin.departamento, direccion: env.shipping.origin.direccion },
         contraEntrega: env.shipping.codEnabled,
         webhookSecretConfigurado: Boolean(env.shipping.envia.webhookSecret),

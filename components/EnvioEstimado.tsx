@@ -2,10 +2,11 @@
 
 import { useEffect, useState } from 'react';
 import { formatCOP } from '@/data/catalog';
+import { APOYO_ENVIO } from '@/lib/beneficios';
 import { EVENTO_ZONA } from '@/hooks/useZonaCultivo';
 import { EVENTO_DESTINO, cargarListas, guardarDestino, leerDestino, type Destino } from '@/lib/destino';
 
-interface Opcion { cost: number; etaLabel: string; costLabel?: string }
+interface Opcion { cost: number; listCost?: number; etaLabel: string; costLabel?: string }
 type Resultado = { clave: string; opcion: Opcion | null } | null;
 
 const VIGENCIA_MS = 10 * 60_000;
@@ -103,8 +104,15 @@ export default function EnvioEstimado({ productId, color, size, qty }: { product
           {!listo && <>Calculando envío a {destino.ciudad}…</>}
           {listo?.opcion && (
             <>
-              Envío a {destino.ciudad} desde <strong>{listo.opcion.cost === 0 ? 'Gratis' : formatCOP(listo.opcion.cost)}</strong>
+              Envío a {destino.ciudad} {listo.opcion.cost === 0 ? '' : 'desde '}<strong>{listo.opcion.cost === 0 ? 'Gratis' : formatCOP(listo.opcion.cost)}</strong>
               <small>{listo.opcion.etaLabel} · o recoge gratis en tienda</small>
+              {APOYO_ENVIO.activo && (
+                <small className="envio-apoyo">
+                  {(listo.opcion.listCost ?? 0) > listo.opcion.cost
+                    ? `Vale ${formatCOP(listo.opcion.listCost!)}: el vivero paga ${listo.opcion.cost === 0 ? 'todo' : 'una parte'}`
+                    : `En compras desde ${formatCOP(APOYO_ENVIO.desde)} pagamos la mitad`}
+                </small>
+              )}
             </>
           )}
           {listo && !listo.opcion && <>Verás el valor del envío a {destino.ciudad} al finalizar la compra.</>}

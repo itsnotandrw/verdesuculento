@@ -14,7 +14,7 @@ sandbox de Envía; lo que no se puede probar sin dinero real (guía facturable, 
 | `ENVIA_BASE_URL` | `https://api.envia.com` | sandbox es `https://api-test.envia.com` |
 | ~~`SHIPPING_ORIGIN_ADDRESS`~~ | (ya no se usa) | la bodega es FIJA en el código: sede de Soacha de `data/contacto.ts` (Calle 6 # 3c-08, El Altico). Puedes borrar la variable de Railway |
 | `SHIPPING_ORIGIN_POSTAL_CODE` | código postal de la bodega | solo lo exige **agendar recogida**; por defecto `250051` (Soacha), confírmalo |
-| `ENVIA_CARRIERS` | `tcc,interRapidisimo,serviEntrega,coordinadora` | opcional (es el valor por defecto): qué transportadoras ve el cliente. DHL también cubre pero cuesta ≈ $49.000: se agrega añadiendo `dhl` |
+| `ENVIA_CARRIERS` | `tcc,interRapidisimo,serviEntrega` | opcional (es el valor por defecto): qué transportadoras ve el cliente. DHL también cubre pero cuesta ≈ $49.000: se agrega añadiendo `dhl` |
 | `SHIPPING_COD_ENABLED` | `false` | contra entrega apagada hasta tener Ecart Pay |
 
 **Cuenta de Envía:** saldo **prepagado** suficiente (guía + recogida; ≈ $25.000–$45.000 para una prueba).

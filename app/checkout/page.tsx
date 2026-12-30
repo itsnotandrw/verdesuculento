@@ -11,6 +11,7 @@ import { RECOGER_TIENDA_QUOTE_ID, DIRECCION_RECOGIDA } from '@/lib/shipping/cons
 import FotoCarrito from '@/components/FotoCarrito';
 import PrecioPromo from '@/components/PrecioPromo';
 import CuponBox from '@/components/CuponBox';
+import Beneficios, { LineaRegalo } from '@/components/Beneficios';
 import { LogoEnvio, LogoPago } from '@/components/LogosCheckout';
 import { useCupon } from '@/hooks/useCupon';
 import { tokenRecaptcha } from '@/lib/recaptcha-cliente';
@@ -716,6 +717,7 @@ export default function CheckoutPage() {
               {/* --- opciones de envío --- */}
               <div className="opciones-envio">
                 <div className="eyebrow" style={{ marginBottom: 16 }}>Opciones de envío</div>
+                <Beneficios compra={subtotal} conEnvio={modoEntrega === 'domicilio'} />
 
                 {modoEntrega === 'domicilio' && (!form.departamento || !ciudadEfectiva) ? (
                   <p className="checkout-hint">Elige departamento y ciudad para ver el costo del envío.</p>
@@ -763,7 +765,7 @@ export default function CheckoutPage() {
                           ) : (
                             formatCOP(q.cost)
                           )}
-                          {q.cost < q.listCost && q.cost > 0 && (
+                          {!q.costLabel && q.cost < q.listCost && (
                             <div style={{ fontSize: 11, color: 'var(--fg-mute)', textDecoration: 'line-through' }}>
                               {formatCOP(q.listCost)}
                             </div>
@@ -839,21 +841,6 @@ export default function CheckoutPage() {
                     <LogoPago metodo={m.id} />
                   </label>
                 ))}
-                {!metodos.some((m) => m.id === 'COD') && (
-                  <div className="option-card" aria-disabled="true" style={{ opacity: 0.6, cursor: 'not-allowed' }}>
-                    <input type="radio" disabled style={{ flexShrink: 0 }} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ fontSize: 14, fontWeight: 500, display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>Contra entrega <span className="badge-inline">No disponible en este pedido</span></div>
-                      <div style={{ fontSize: 12.5, color: 'var(--fg-dim)', marginTop: 4, lineHeight: 1.5 }}>
-                        {modoEntrega === 'recoger'
-                          ? 'No aplica a recoger en tienda: lo cobra la transportadora al entregar. Pagas con cualquiera de los otros métodos.'
-                          : quote?.id.startsWith('local:')
-                            ? 'No aplica a la entrega el mismo día. Pagas con cualquiera de los otros métodos.'
-                            : 'Pagas en efectivo al recibir, solo en destinos con cobertura de recaudo. No está disponible para este destino o este pedido.'}
-                      </div>
-                    </div>
-                  </div>
-                )}
               </div>
 
               <div className="checkout-note">
@@ -963,6 +950,7 @@ function OrderSummary({
             <div className="mono" style={{ fontSize: 13, flexShrink: 0 }}><PrecioPromo unit={linePrice(item).unit} list={linePrice(item).list} qty={item.qty} /></div>
           </div>
         ))}
+        <LineaRegalo compra={subtotal} />
       </div>
 
       <CuponBox />
@@ -988,6 +976,7 @@ function OrderSummary({
           <span style={{ color: 'var(--fg-dim)', minWidth: 0 }}>
             Envío
             {quote && <span className="mono" style={{ display: 'block', fontSize: 11, color: 'var(--fg-mute)' }}>{quote.etaLabel}</span>}
+            {quote && !quote.costLabel && quote.listCost > quote.cost && <span className="mono" style={{ display: 'block', fontSize: 11, color: 'var(--accent)' }}>Vale {formatCOP(quote.listCost)}: el vivero paga {formatCOP(quote.listCost - quote.cost)}</span>}
             {recargoCod > 0 && <span className="mono" style={{ display: 'block', fontSize: 11, color: 'var(--fg-mute)' }}>Incluye {formatCOP(recargoCod)} de recaudo contra entrega</span>}
           </span>
           <span className="mono" style={{ flexShrink: 0 }}>

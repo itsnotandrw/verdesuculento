@@ -9,6 +9,8 @@ import { getProductById } from '@/lib/catalog/store';
 import { ValidationError, cuerpo, fail, fallo, lineasCarrito, ok, texto, limitarPeticion } from '@/lib/api';
 import { env } from '@/lib/env';
 import { armarPaquete, cotizar, logisticaDe, shippingProvider } from '@/lib/shipping';
+import { campanasVigentes } from '@/lib/promo-servidor';
+import { precioProducto } from '@/lib/promo-precios';
 import type { OrderLine } from '@/lib/orders/types';
 
 export const dynamic = 'force-dynamic';
@@ -31,7 +33,8 @@ export async function POST(request: Request) {
     const contraEntrega = body.cashOnDelivery === true;
 
     // El subtotal se calcula con el catálogo del servidor, no con lo que mande
-    // el navegador: de él depende si aplica el envío gratis.
+    // el navegador, y con las mismas promociones con que se cobra: de él depende si el vivero paga parte del envío.
+    const campanas = await campanasVigentes();
     const lines: OrderLine[] = [];
     for (const linea of lineas) {
       const producto = await getProductById(linea.productId);
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
         color: linea.color,
         size: linea.size,
         qty: linea.qty,
-        unitPrice: producto.price,
+        unitPrice: precioProducto(producto, linea.qty, campanas).unit,
         weightGrams: logisticaDe(producto.id, producto).weightGrams,
         lengthCm: logisticaDe(producto.id, producto).lengthCm,
         widthCm: logisticaDe(producto.id, producto).widthCm,

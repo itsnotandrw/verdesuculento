@@ -9,7 +9,7 @@
  * Acciones: aprobar | rechazar | reintentar-pago | reintentar-guia | conciliar | anular-guia | agendar-recogida |
 
  *           mover-estado | volver-automatico | registrar-novedad |
- *           cambiar-guia | actualizar-envio | marcar-prueba | quitar-prueba | eliminar (solo pedidos marcados como prueba)
+ *           cambiar-guia | cerrar-manual | actualizar-envio | marcar-prueba | quitar-prueba | eliminar (solo pedidos marcados como prueba)
  */
 
 import { ValidationError, autorizarAdmin, cuerpo, fail, fallo, ok, texto } from '@/lib/api';
@@ -17,6 +17,7 @@ import {
   actualizarSeguimiento,
   agendarRecogida,
   cambiarGuia,
+  cerrarManual,
   anularGuia,
   OrderError,
   aprobarPago,
@@ -38,7 +39,7 @@ import { TRANSPORTADORAS_GUIA } from '@/lib/shipping/constants';
 
 export const dynamic = 'force-dynamic';
 
-const ACCIONES = ['aprobar', 'rechazar', 'reintentar-pago', 'reintentar-guia', 'conciliar', 'marcar-recogido', 'resolver-alerta', 'anular-guia', 'agendar-recogida', 'cambiar-guia', 'actualizar-envio', 'mover-estado', 'volver-automatico', 'registrar-novedad', 'marcar-prueba', 'quitar-prueba', 'eliminar'] as const;
+const ACCIONES = ['aprobar', 'rechazar', 'reintentar-pago', 'reintentar-guia', 'conciliar', 'marcar-recogido', 'resolver-alerta', 'anular-guia', 'agendar-recogida', 'cambiar-guia', 'cerrar-manual', 'actualizar-envio', 'mover-estado', 'volver-automatico', 'registrar-novedad', 'marcar-prueba', 'quitar-prueba', 'eliminar'] as const;
 type Accion = (typeof ACCIONES)[number];
 
 export async function POST(request: Request, { params }: { params: { id: string } }) {
@@ -143,6 +144,23 @@ export async function POST(request: Request, { params }: { params: { id: string 
         if (!carrier) return fail('Elige una transportadora de la lista.', 422);
         const recogida = texto(body.recogida, 'la recogida', { max: 40, requerido: false }) || undefined;
         resultado = await cambiarGuia(pedido.id, quien, { trackingNumber, carrierCode, carrier, recogida, avisarCliente: body.avisarCliente === true });
+        break;
+      }
+
+      case 'cerrar-manual': {
+        // Da el pedido por pagado: igual que en «aprobar», quien lo hace declara que recibió el dinero.
+        if (body.confirmoAbono !== true) return fail('Falta confirmar que recibiste el pago (confirmoAbono: true).', 422);
+        const estado = texto(body.estado, 'el estado', { max: 20 });
+        if (estado !== 'created' && estado !== 'in_transit' && estado !== 'delivered') return fail('Ese estado no es válido.', 422);
+        const guia = texto(body.guia, 'el número de guía', { max: 40, requerido: false }).replace(/\s+/g, '') || undefined;
+        if (guia && !/^[A-Za-z0-9-]{6,40}$/.test(guia)) return fail('El número de guía solo puede tener letras, números y guiones (mínimo 6).', 422);
+        resultado = await cerrarManual(pedido.id, quien, {
+          carrier: texto(body.transportadora, 'con quién se envió', { max: 40 }),
+          guia,
+          estado,
+          nota: texto(body.nota, 'la nota', { max: 400, requerido: false }) || undefined,
+          avisarCliente: body.avisarCliente === true,
+        });
         break;
       }
 

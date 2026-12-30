@@ -1,8 +1,7 @@
 /**
  * GET /api/admin/orders — bandeja de pedidos del panel.
  *
- * El orden importa para operar: primero los que esperan que alguien mire el
- * extracto, porque cada minuto ahí es un despacho que no sale.
+ * Del más nuevo al más viejo. Lo que espera una acción se ve en la pestaña «Por hacer», no moviendo pedidos de sitio.
  */
 
 import { autorizarAdmin, fallo, ok } from '@/lib/api';
@@ -14,17 +13,6 @@ import { sincronizarSeguimientos } from '@/lib/orders/orchestrator';
 import { tomarCandado } from '@/lib/orders/candado';
 
 export const dynamic = 'force-dynamic';
-
-/** Los que necesitan acción humana van arriba. */
-const PRIORIDAD: Record<string, number> = {
-  payment_in_review: 0,
-  paid: 1,
-  awaiting_payment: 2,
-  shipped: 3,
-  delivered: 4,
-  cancelled: 5,
-  expired: 6,
-};
 
 function resumen(order: Order) {
   return {
@@ -47,6 +35,9 @@ function resumen(order: Order) {
     total: order.total,
     subtotal: order.subtotal,
     shippingCost: order.shippingCost,
+    regalo: order.regalo?.name,
+    apoyoEnvio: order.discount ?? 0,
+    envioElegido: order.selectedQuote.carrier,
     metodo: order.payment.method,
     pagoEstado: order.payment.status,
     pagoReferencia: order.payment.reference,
@@ -80,7 +71,7 @@ function resumen(order: Order) {
           // Solo se manda si de verdad difiere de lo cotizado — evita que el
           // panel muestre un número "distinto" cuando en realidad coincide.
           actualCost:
-            order.shipment.actualCost != null && order.shipment.actualCost !== order.shipment.cost
+            order.shipment.actualCost != null && order.shipment.actualCost !== order.shipment.cost + (order.discount ?? 0)
               ? order.shipment.actualCost
               : undefined,
         }
@@ -125,11 +116,7 @@ export async function GET(request: Request) {
     let lista = await orders.list({ limite });
     if (filtro) lista = lista.filter((o) => o.status === filtro);
 
-    lista.sort(
-      (a, b) =>
-        (PRIORIDAD[a.status] ?? 9) - (PRIORIDAD[b.status] ?? 9) ||
-        b.createdAt.localeCompare(a.createdAt)
-    );
+    lista.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 
     const reales = lista.filter((o) => !o.esPrueba);
     const porVerificar = reales.filter((o) => o.status === 'payment_in_review').length;

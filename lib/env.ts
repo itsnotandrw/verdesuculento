@@ -70,8 +70,8 @@ export const env = {
     provider: str('SHIPPING_PROVIDER', 'tarifa-propia'),
 
     /**
-     * Sin envío gratis por decisión del cliente (2026-11-13): se ignora SHIPPING_FREE_FROM a propósito, para que una
-     * variable vieja en Railway no lo reactive. Para volver a ofrecerlo, cambiar esta línea.
+     * Apagado aquí a propósito (se ignora SHIPPING_FREE_FROM): el envío gratis por valor de compra vive en
+     * lib/beneficios.ts, que el navegador también usa. Encender los dos lo aplicaría dos veces.
      */
     freeShippingFrom: 0,
 
@@ -135,7 +135,7 @@ export const env = {
       baseUrl: str('ENVIA_BASE_URL', 'https://api-test.envia.com'),
       webhookSecret: str('SHIPPING_WEBHOOK_SECRET'),
       /** Transportadoras que se cotizan (códigos de Envía, separados por coma). Cada una que no cubra la ruta se ignora sin afectar al resto. */
-      carriers: str('ENVIA_CARRIERS', 'tcc,interRapidisimo,serviEntrega,coordinadora'),
+      carriers: str('ENVIA_CARRIERS', 'tcc,interRapidisimo,serviEntrega'),
     },
   },
 

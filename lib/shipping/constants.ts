@@ -26,3 +26,7 @@ export const TRANSPORTADORAS_GUIA: Record<string, string> = {
   serviEntrega: 'Servientrega',
   tcc: 'TCC',
 };
+
+/** Transportadoras que el vivero dejó de usar (código o nombre en minúsculas): no se cotizan ni se les compra guía. */
+const RETIRADAS = ['coordinadora'];
+export const esTransportadoraRetirada = (codigoONombre: string) => RETIRADAS.includes(codigoONombre.trim().toLowerCase());

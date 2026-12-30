@@ -205,6 +205,8 @@ export interface Order {
 
   /** Ids de webhook ya procesados. Base de la idempotencia. */
   processedEventIds: string[];
+  /** Regalo por valor de compra: se empaca con el pedido, no se cobra ni cuenta en el peso del envío. */
+  regalo?: { productId: string; name: string };
   /** Algo raro que una persona debe revisar (pago anulado, monto distinto…). Se ve en rojo en el panel. */
   alerta?: string;
   /** Pedido de ensayo: no cuenta en métricas ni para el cupón de primera compra, y es el único que se puede eliminar. */
@@ -255,6 +257,7 @@ export interface PublicOrder {
   shippingCost: number;
   couponDiscount?: number;
   couponCode?: string;
+  regalo?: string;
   /** La guía anterior quedó cancelada y todavía no se registra la nueva. */
   guiaEnCambio?: boolean;
   /** Entrega el mismo día sin valor definido: el vivero lo confirma por WhatsApp (no es "gratis"). */
@@ -362,6 +365,7 @@ export function toPublicOrder(order: Order): PublicOrder {
     shippingCost: order.shippingCost,
     couponDiscount: order.couponDiscount,
     couponCode: order.coupon?.code,
+    regalo: order.regalo?.name,
     envioPorConfirmar: order.selectedQuote.provider === 'local' && order.selectedQuote.cost === 0,
     lines: order.lines.map((l) => ({
       name: l.name,

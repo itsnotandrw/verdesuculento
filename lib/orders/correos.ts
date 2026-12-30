@@ -48,6 +48,7 @@ const enlace = (o: Pick<Order, 'reference'>) => `${baseUrl()}/pedido/${o.referen
 function resumen(o: Order): string {
   const filas = o.lines.map((l) => `<tr><td style="padding:4px 0">${esc(l.name)} × ${l.qty}</td><td style="text-align:right">${cop(l.unitPrice * l.qty)}</td></tr>`).join('');
   return `<table style="width:100%;border-collapse:collapse;font-size:14px;margin:12px 0">${filas}
+    ${o.regalo ? `<tr><td style="padding:4px 0">${esc(o.regalo.name)}</td><td style="text-align:right">Regalo</td></tr>` : ''}
     <tr><td style="padding:4px 0;color:#5f6368">Envío</td><td style="text-align:right">${cop(o.shippingCost)}</td></tr>
     ${o.couponDiscount ? `<tr><td style="padding:4px 0;color:#5f6368">Cupón ${esc(o.coupon?.code ?? '')}</td><td style="text-align:right">-${cop(o.couponDiscount)}</td></tr>` : ''}
     <tr><td style="padding:8px 0;border-top:1px solid #ddd"><b>Total</b></td><td style="text-align:right;border-top:1px solid #ddd"><b>${cop(o.total)}</b></td></tr></table>`;

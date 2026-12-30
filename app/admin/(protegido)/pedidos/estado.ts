@@ -17,6 +17,11 @@ export interface Pedido {
   direccion: string;
   total: number;
   shippingCost: number;
+  regalo?: string;
+  /** Parte del envío que paga el vivero. */
+  apoyoEnvio: number;
+  /** Transportadora que eligió el cliente al comprar. */
+  envioElegido: string;
   metodo: string;
   pagoEstado: string;
   pagoReferencia: string;
@@ -73,6 +78,20 @@ export function delFiltro(lista: Pedido[], id: string): Pedido[] {
   return lista.filter((p) => (id === 'pruebas' ? p.esPrueba : !p.esPrueba && f.incluye(p)));
 }
 
+export const ORDENES = [
+  { id: 'nuevos', label: 'Más nuevos primero' },
+  { id: 'viejos', label: 'Más viejos primero' },
+  { id: 'valor', label: 'Mayor valor primero' },
+] as const;
+export type Orden = (typeof ORDENES)[number]['id'];
+
+export function ordenar(lista: Pedido[], orden: Orden): Pedido[] {
+  return [...lista].sort((a, b) =>
+    orden === 'valor' ? b.total - a.total || b.createdAt.localeCompare(a.createdAt)
+      : orden === 'viejos' ? a.createdAt.localeCompare(b.createdAt)
+        : b.createdAt.localeCompare(a.createdAt));
+}
+
 export function hace(iso: string, ahora: number): string {
   const s = Math.max(0, Math.round((ahora - new Date(iso).getTime()) / 1000));
   if (s < 10) return 'ahora mismo';
@@ -103,7 +122,7 @@ export function situacion(p: Pedido, ahora: number): { tono: Tono; titulo: strin
   if (p.status === 'expired') return { tono: '', titulo: 'Venció sin pago.', detalle: 'No hay nada que hacer.' };
   if (e?.anulada) return { tono: 'bad', titulo: 'Registra la guía nueva:', detalle: `la ${e.trackingNumber} aparece cancelada.` };
   if (p.alerta) return { tono: 'bad', titulo: 'Revisar:', detalle: p.alerta };
-  if (p.status === 'payment_in_review') return { tono: 'warn', titulo: 'Verifica el abono', detalle: `y aprueba el pago (referencia ${p.pagoReferencia}).` };
+  if (p.status === 'payment_in_review') return { tono: 'warn', titulo: 'Verifica el abono', detalle: `(referencia ${p.pagoReferencia}) y aprueba el pago, o ciérralo a mano si lo enviaste por fuera.` };
   if (p.status === 'awaiting_payment') return { tono: '', titulo: 'Esperando el pago', detalle: 'del cliente.' };
   if (p.status === 'delivered') return { tono: 'ok', titulo: 'Entregado.', detalle: e?.codAmount && !e.codSettledAt ? 'Falta que llegue el giro del recaudo.' : 'Todo listo.' };
   // Contra entrega: nunca se despacha sin hablar antes con quien pidió.

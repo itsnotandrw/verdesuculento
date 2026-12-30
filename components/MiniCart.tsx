@@ -10,6 +10,7 @@ import AvisoPedidoPendiente from './AvisoPedidoPendiente';
 import PrecioPromo from './PrecioPromo';
 import { bloquearScroll, desbloquearScroll } from '@/lib/scroll-lock';
 import BotonCatalogo from '@/components/BotonCatalogo';
+import Beneficios from '@/components/Beneficios';
 
 export default function MiniCart() {
   const { items, open, setOpen, updateQty, remove, subtotal, count, linePrice } = useCart();
@@ -99,6 +100,7 @@ export default function MiniCart() {
 
         {items.length > 0 && (
           <div className="minicart-footer">
+            <Beneficios compra={subtotal} />
             <div className="minicart-row total">
               <span>Subtotal</span>
               <span>{formatCOP(subtotal)}</span>

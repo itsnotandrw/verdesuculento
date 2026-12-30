@@ -6,6 +6,7 @@
 
 import { CONTACTO, MISMO_DIA_CORTE_TEXTO, MISMO_DIA_MUNICIPIOS, TIEMPO_ENTREGA } from '@/data/contacto';
 import { REPUTACION } from '@/data/reputacion';
+import { APOYO_ENVIO, ENVIO_GRATIS, REGALO } from '@/lib/beneficios';
 
 export const PREGUNTAS_IDS = ['envio', 'pago', 'garantia', 'clima', 'confianza'] as const;
 export type PreguntaId = (typeof PREGUNTAS_IDS)[number];
@@ -14,7 +15,7 @@ export const PREGUNTAS: Array<{ id: PreguntaId; pregunta: string; respuesta: str
   {
     id: 'envio',
     pregunta: '¿Cuánto vale el envío?',
-    respuesta: `Depende de tu municipio: lo ves en cada producto y antes de pagar. Llega en ${TIEMPO_ENTREGA}. En ${MISMO_DIA_MUNICIPIOS.join(', ')} hay entrega el mismo día si compras ${MISMO_DIA_CORTE_TEXTO} También puedes recoger gratis en Soacha.`,
+    respuesta: `Depende de tu municipio: lo ves en cada producto y antes de pagar.${APOYO_ENVIO.activo ? ` En compras desde $${APOYO_ENVIO.desde.toLocaleString('es-CO')} pagamos la mitad del envío por transportadora, hasta $${APOYO_ENVIO.tope.toLocaleString('es-CO')}.` : ''}${ENVIO_GRATIS.activo ? ` Desde $${ENVIO_GRATIS.desde.toLocaleString('es-CO')} el envío es gratis con la transportadora más económica.` : ''}${REGALO.activo ? ` Desde $${REGALO.desde.toLocaleString('es-CO')} te regalamos ${REGALO.nombre.toLowerCase()}, hasta agotar existencias.` : ''} Llega en ${TIEMPO_ENTREGA}. En ${MISMO_DIA_MUNICIPIOS.join(', ')} hay entrega el mismo día si compras ${MISMO_DIA_CORTE_TEXTO} También puedes recoger gratis en Soacha.`,
   },
   {
     id: 'pago',

@@ -16,8 +16,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { formatCOP } from '@/data/catalog';
 import { toast } from '@/components/admin/toast';
-import { TRANSPORTADORAS_GUIA } from '@/lib/shipping/constants';
-import { type Pedido, FILTROS, delFiltro, pasos, situacion, hace } from './estado';
+import { TRANSPORTADORAS_GUIA, esTransportadoraRetirada } from '@/lib/shipping/constants';
+import { type Orden, type Pedido, FILTROS, ORDENES, delFiltro, ordenar, pasos, situacion, hace } from './estado';
 
 const CADA_MS = 20_000;
 const LLAVE_OPERADOR = 'verde-admin-operador';
@@ -30,6 +30,7 @@ export default function AdminOrders() {
   const router = useRouter();
   const [filtro, setFiltro] = useState('todos');
   const [buscar, setBuscar] = useState('');
+  const [orden, setOrden] = useState<Orden>('nuevos');
   const [pedidos, setPedidos] = useState<Pedido[] | null>(null);
   const [sistema, setSistema] = useState<Sistema | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -124,9 +125,9 @@ export default function AdminOrders() {
 
   const lista = pedidos ?? [];
   const termino = buscar.trim().toLowerCase();
-  const encontrados = termino
+  const encontrados = ordenar(termino
     ? lista.filter((p) => [p.reference, p.cliente, p.telefono, p.email, p.destino, p.envio?.trackingNumber, p.orderNumber && `#${p.orderNumber}`].some((v) => String(v ?? '').toLowerCase().includes(termino)))
-    : delFiltro(lista, filtro);
+    : delFiltro(lista, filtro), orden);
 
   return (
     <div className="ped">
@@ -160,6 +161,9 @@ export default function AdminOrders() {
           })}
         </div>
         <input className="adm-input ped-buscar" type="search" value={buscar} onChange={(e) => setBuscar(e.target.value)} placeholder="Nombre, referencia o guía" aria-label="Buscar pedidos" />
+        <select className="adm-select ped-orden" value={orden} onChange={(e) => setOrden(e.target.value as Orden)} aria-label="Ordenar pedidos">
+          {ORDENES.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+        </select>
       </div>
 
       {pedidos && encontrados.length === 0 && (
@@ -207,7 +211,7 @@ function Tarjeta({ pedido, ahora, nuevo, abierto, trabajando, alternar, accionar
           {pedido.esPrueba && <span className="adm-badge warn">Prueba</span>}
           <b className="ped-total adm-money">{formatCOP(pedido.total)}</b>
         </span>
-        <span className="ped-quien">{pedido.cliente} · {pedido.destino} · {hace(pedido.createdAt, ahora)}</span>
+        <span className="ped-quien">{pedido.cliente} · {pedido.destino} · {fechaHora(pedido.createdAt)} ({hace(pedido.createdAt, ahora)})</span>
         {avance && (
           <span className="ped-pasos" aria-label={`Avance: ${avance.etiquetas[avance.actual] ?? 'Entregado'}`}>
             {avance.etiquetas.map((e, i) => (
@@ -224,11 +228,13 @@ function Tarjeta({ pedido, ahora, nuevo, abierto, trabajando, alternar, accionar
 }
 
 function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahora: number; trabajando: boolean; accionar: Accionar }) {
-  const [formulario, setFormulario] = useState<'guia' | 'recogida' | 'estado' | 'novedad' | null>(null);
+  const [formulario, setFormulario] = useState<'guia' | 'recogida' | 'estado' | 'novedad' | 'cierre' | null>(null);
   const [todaLaBitacora, setTodaLaBitacora] = useState(false);
   const envio = pedido.envio;
   const deTransportadora = !pedido.esRecogerEnTienda && envio?.proveedor !== 'local';
   const sePuedeCambiarGuia = pedido.pagoEstado === 'approved' && deTransportadora && envio?.status !== 'delivered';
+  const retirada = !pedido.esRecogerEnTienda && esTransportadoraRetirada(pedido.envioElegido);
+  const sePuedeCerrar = !pedido.esRecogerEnTienda && (!envio || Boolean(envio.anulada));
   const telefono = pedido.telefono.replace(/\D/g, '');
   const bitacora = [...pedido.timeline].reverse();
 
@@ -258,18 +264,21 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
             className="adm-btn"
             disabled={trabajando}
             onClick={() => {
-              if (confirm(`¿Confirmas que viste el abono de ${formatCOP(pedido.total)} con la referencia ${pedido.pagoReferencia} REFLEJADO EN LA CUENTA?\n\nUn comprobante enviado por el cliente no es suficiente. Al aceptar se genera la guía.`)) {
+              if (confirm(`¿Confirmas que viste el abono de ${formatCOP(pedido.total)} con la referencia ${pedido.pagoReferencia} REFLEJADO EN LA CUENTA?\n\nUn comprobante enviado por el cliente no es suficiente.${pedido.esRecogerEnTienda ? '' : retirada ? ` ${pedido.envioElegido} ya no se usa: el pago queda aprobado SIN guía y tú eliges con quién enviarlo.` : ` Al aceptar se genera el envío con ${pedido.envioElegido}, lo que eligió el cliente. Si lo vas a enviar por otro lado, cancela y usa «Cerrar a mano».`}`)) {
                 accionar(pedido, 'aprobar', { confirmoAbono: true }, 'Pago aprobado');
               }
             }}
           >
-            {trabajando ? 'Procesando…' : 'Aprobar pago y despachar'}
+            {trabajando ? 'Procesando…' : retirada ? 'Aprobar pago (sin guía)' : 'Aprobar pago y despachar'}
           </button>
         )}
-        {pedido.pagoEstado === 'approved' && !envio && (
+        {pedido.pagoEstado === 'approved' && !envio && !retirada && (
           <button className="adm-btn" disabled={trabajando} onClick={() => accionar(pedido, 'reintentar-guia')}>
             {pedido.esRecogerEnTienda ? 'Marcar listo para recoger' : pedido.metodo === 'COD' ? 'Confirmado: generar guía' : 'Generar guía'}
           </button>
+        )}
+        {sePuedeCerrar && (
+          <button className="adm-btn ghost" disabled={trabajando} onClick={() => setFormulario(formulario === 'cierre' ? null : 'cierre')}>Cerrar a mano</button>
         )}
         {envio?.labelUrl && !envio.anulada && (
           <a className="adm-btn" href={envio.labelUrl} target="_blank" rel="noopener noreferrer">Imprimir guía (PDF)</a>
@@ -300,6 +309,7 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
       {formulario === 'recogida' && envio && <FormRecogida carrier={envio.carrier} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (fecha) => { if (await accionar(pedido, 'agendar-recogida', { fecha, desde: 9, hasta: 17, confirmo: true }, 'Recogida agendada')) setFormulario(null); }} />}
       {formulario === 'estado' && <FormEstado pedido={pedido} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'mover-estado', datos, 'Paso actualizado')) setFormulario(null); }} />}
       {formulario === 'novedad' && <FormNovedad trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'registrar-novedad', datos, 'Novedad anotada')) setFormulario(null); }} />}
+      {formulario === 'cierre' && <FormCierre pedido={pedido} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'cerrar-manual', { ...datos, confirmoAbono: true }, 'Pedido cerrado a mano')) setFormulario(null); }} />}
       {formulario === 'guia' && <FormGuia pedido={pedido} trabajando={trabajando} cancelar={() => setFormulario(null)} enviar={async (datos) => { if (await accionar(pedido, 'cambiar-guia', datos, 'Guía registrada')) setFormulario(null); }} />}
 
       <div className="ped-columnas">
@@ -315,7 +325,7 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
                 <p>{envio.statusLabel}{envio.ultimo && !envio.ultimo.description.startsWith('Guía generada') ? ` — ${envio.ultimo.description}` : ''}</p>
                 <p className="adm-hint">
                   {envio.consultadaAt ? `Consultado a la transportadora ${hace(envio.consultadaAt, ahora)}.` : 'Aún no se ha consultado a la transportadora.'}{' '}
-                  {envio.status !== 'delivered' && !envio.anulada && <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'actualizar-envio', {}, 'Estado consultado')}>Consultar ahora</button>}
+                  {envio.status !== 'delivered' && !envio.anulada && envio.proveedor !== 'manual' && <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'actualizar-envio', {}, 'Estado consultado')}>Consultar ahora</button>}
                 </p>
                 {envio.pickup && (
                   <p>Recogida <b>{envio.pickup.number}</b>{envio.pickup.date ? ` · ${envio.pickup.date} · ${envio.pickup.timeFrom}–${envio.pickup.timeTo}` : ''}</p>
@@ -326,12 +336,12 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
             )}
             {envio.manual && (
               <p className="adm-hint">
-                Movido a mano por {envio.manual.por} ({fechaHora(envio.manual.at)}): el seguimiento automático está en pausa.{' '}
-                <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'volver-automatico', {}, 'Seguimiento automático reactivado')}>Volver al automático</button>
+                Movido a mano por {envio.manual.por} ({fechaHora(envio.manual.at)}): {envio.proveedor === 'manual' ? 'este envío no se consulta solo.' : 'el seguimiento automático está en pausa.'}{' '}
+                {envio.proveedor !== 'manual' && <button className="adm-link" disabled={trabajando} onClick={() => accionar(pedido, 'volver-automatico', {}, 'Seguimiento automático reactivado')}>Volver al automático</button>}
               </p>
             )}
             {envio.actualCost != null && (
-              <p className="adm-hint">Al cliente se le cobró {formatCOP(envio.cost ?? 0)} de envío y la transportadora cobró {formatCOP(envio.actualCost)}.</p>
+              <p className="adm-hint">Al cliente se le cobró {formatCOP(envio.cost ?? 0)} de envío{pedido.apoyoEnvio > 0 ? `, el vivero puso ${formatCOP(pedido.apoyoEnvio)}` : ''} y la transportadora cobró {formatCOP(envio.actualCost)}.</p>
             )}
             {envio.puedeModificar && (
               <button
@@ -357,7 +367,9 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
           {pedido.lineas.map((l, i) => (
             <p key={i} className="ped-producto"><span>{l.name} ×{l.qty}</span><span className="adm-money">{formatCOP(l.unitPrice * l.qty)}</span></p>
           ))}
-          <p className="ped-producto"><span>Envío</span><span className="adm-money">{formatCOP(pedido.shippingCost)}</span></p>
+          {pedido.regalo && <p className="ped-producto"><b>Empacar regalo: {pedido.regalo}</b><span>$0</span></p>}
+          <p className="ped-producto"><span>Envío{pedido.esRecogerEnTienda ? '' : ` · eligió ${pedido.envioElegido}`}</span><span className="adm-money">{formatCOP(pedido.shippingCost)}</span></p>
+          {pedido.apoyoEnvio > 0 && <p className="adm-hint">El envío completo vale {formatCOP(pedido.shippingCost + pedido.apoyoEnvio)}: el vivero pone {formatCOP(pedido.apoyoEnvio)}.</p>}
         </section>
         <section>
           <h3>Pago</h3>
@@ -447,6 +459,47 @@ function FormEstado({ pedido, trabajando, cancelar, enviar }: { pedido: Pedido; 
   );
 }
 
+const ENVIOS_POR_FUERA = ['Inter Rapidísimo', 'Servientrega', 'TCC', 'Mensajero / InDrive', 'Otra'];
+
+function FormCierre({ pedido, trabajando, cancelar, enviar }: { pedido: Pedido; trabajando: boolean; cancelar: () => void; enviar: (datos: Record<string, unknown>) => void }) {
+  const [con, setCon] = useState(ENVIOS_POR_FUERA[0]);
+  const [otra, setOtra] = useState('');
+  const [guia, setGuia] = useState('');
+  const [estado, setEstado] = useState('in_transit');
+  const [nota, setNota] = useState('');
+  const [pagado, setPagado] = useState(pedido.pagoEstado === 'approved');
+  const [avisar, setAvisar] = useState(false);
+  return (
+    <form className="ped-form" onSubmit={(e) => { e.preventDefault(); enviar({ transportadora: con === 'Otra' ? otra : con, guia, estado, nota, avisarCliente: avisar }); }}>
+      <p><b>Cerrar a mano: lo enviaste por fuera de la página</b></p>
+      <p className="adm-hint">Deja el pedido pagado y despachado, y cuenta como venta. No compra ninguna guía ni gasta saldo de Envía.</p>
+      <div className="ped-campos">
+        <label className="adm-field"><span className="adm-label">¿Con quién lo enviaste?</span>
+          <select className="adm-select" value={con} onChange={(e) => setCon(e.target.value)}>{ENVIOS_POR_FUERA.map((n) => <option key={n}>{n}</option>)}</select>
+        </label>
+        {con === 'Otra' && <label className="adm-field"><span className="adm-label">¿Cuál?</span><input className="adm-input" value={otra} onChange={(e) => setOtra(e.target.value)} required maxLength={40} /></label>}
+        <label className="adm-field"><span className="adm-label">Número de guía (opcional)</span><input className="adm-input" value={guia} onChange={(e) => setGuia(e.target.value)} minLength={6} maxLength={40} autoComplete="off" /></label>
+        <label className="adm-field"><span className="adm-label">¿En qué va?</span>
+          <select className="adm-select" value={estado} onChange={(e) => setEstado(e.target.value)}>
+            <option value="created">Por entregar a la transportadora</option>
+            <option value="in_transit">En camino</option>
+            <option value="delivered">Entregado</option>
+          </select>
+        </label>
+        <label className="adm-field" style={{ gridColumn: '1 / -1' }}><span className="adm-label">Nota (opcional)</span>
+          <input className="adm-input" value={nota} onChange={(e) => setNota(e.target.value)} maxLength={400} placeholder="Ej: se acordó por WhatsApp" />
+        </label>
+      </div>
+      {pedido.pagoEstado !== 'approved' && <label className="ped-check"><input type="checkbox" checked={pagado} onChange={(e) => setPagado(e.target.checked)} required /> Ya recibí el pago de este pedido ({formatCOP(pedido.total)} en la página)</label>}
+      <label className="ped-check"><input type="checkbox" checked={avisar} onChange={(e) => setAvisar(e.target.checked)} /> Avisarle al cliente por correo (comprobante y guía)</label>
+      <div className="adm-row">
+        <button className="adm-btn" type="submit" disabled={trabajando || !pagado}>{trabajando ? 'Guardando…' : 'Cerrar pedido'}</button>
+        <button className="adm-btn line" type="button" onClick={cancelar}>Cancelar</button>
+      </div>
+    </form>
+  );
+}
+
 function FormNovedad({ trabajando, cancelar, enviar }: { trabajando: boolean; cancelar: () => void; enviar: (datos: Record<string, unknown>) => void }) {
   const [nota, setNota] = useState('');
   const [alerta, setAlerta] = useState(false);
@@ -485,7 +538,7 @@ function FormRecogida({ carrier, trabajando, cancelar, enviar }: { carrier: stri
 function FormGuia({ pedido, trabajando, cancelar, enviar }: { pedido: Pedido; trabajando: boolean; cancelar: () => void; enviar: (datos: Record<string, unknown>) => void }) {
   const inicial = pedido.envio?.carrierCode ?? '';
   const [guia, setGuia] = useState('');
-  const [transportadora, setTransportadora] = useState(inicial in TRANSPORTADORAS_GUIA ? inicial : 'coordinadora');
+  const [transportadora, setTransportadora] = useState(inicial in TRANSPORTADORAS_GUIA ? inicial : 'interRapidisimo');
   const [recogida, setRecogida] = useState('');
   const [avisar, setAvisar] = useState(true);
   return (

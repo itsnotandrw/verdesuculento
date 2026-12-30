@@ -13,6 +13,7 @@ import AvisoPedidoPendiente from '@/components/AvisoPedidoPendiente';
 import { guardarDestino, leerDestino } from '@/lib/destino';
 import PrecioPromo from '@/components/PrecioPromo';
 import CuponBox from '@/components/CuponBox';
+import Beneficios from '@/components/Beneficios';
 import { useCupon } from '@/hooks/useCupon';
 import BotonCatalogo from '@/components/BotonCatalogo';
 import { abrirCatalogo } from '@/components/BotonCatalogo';
@@ -42,6 +43,9 @@ export default function CartPage() {
 
   const eligiendoOtro = ciudad === OTRO_MUNICIPIO;
   const ciudadEfectiva = eligiendoOtro ? ciudadOtra.trim() : ciudad;
+
+  // Cambiar cantidades cambia el peso y si el vivero paga parte del envío: hay que volver a cotizar.
+  const firmaCarrito = items.map((i) => `${i.variantKey}x${i.qty}`).join('|');
 
   const ship = shipping?.cost ?? 0;
   const descuentoCupon = cupon.valido ? cupon.descuento : 0;
@@ -118,7 +122,7 @@ export default function CartPage() {
       clearTimeout(temporizador);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [modoEntrega, departamento, ciudadEfectiva, items.length]);
+  }, [modoEntrega, departamento, ciudadEfectiva, firmaCarrito]);
 
   if (count === 0) {
     return (
@@ -271,6 +275,8 @@ export default function CartPage() {
                 </div>
               )}
             </div>
+
+            <Beneficios compra={subtotal} conEnvio={modoEntrega === 'domicilio'} />
 
             <CuponBox />
 

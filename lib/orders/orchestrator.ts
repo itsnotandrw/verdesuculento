@@ -24,7 +24,8 @@ import { getProductById } from '@/lib/catalog/store';
 import { aplicarCupon, precioProducto } from '@/lib/promo-precios';
 import { campanasVigentes } from '@/lib/promo-servidor';
 import { tomarCandado } from '@/lib/orders/candado';
-import { liberar as liberarInventario, reservar as reservarInventario } from '@/lib/inventario';
+import { liberar as liberarInventario, obtenerStock, reservar as reservarInventario } from '@/lib/inventario';
+import { REGALO, tieneRegalo } from '@/lib/beneficios';
 import { toCents } from '@/lib/money';
 import { transaccionesPorReferencia, wompiProvider } from '@/lib/payments/providers/wompi';
 import { liberarUsoCupon, reservarUsoCupon } from '@/lib/promotions-store';
@@ -39,6 +40,7 @@ import type { ShippingQuote } from '@/lib/shipping/types';
 import { almacenamiento, orders, pedidosVencidos, registrar } from './store';
 import { correoComprobante, correoEnvio, correoPedidoRecibido, enviarSinFallar } from './correos';
 import { enviarCompraMeta } from '@/lib/meta-capi';
+import { esTransportadoraRetirada } from '@/lib/shipping/constants';
 import {
   derivarEstado,
   type CreateOrderInput,
@@ -47,6 +49,11 @@ import {
   type PaymentMethodId,
   type ShipmentStatus, etiquetaEnvio,
 } from './types';
+
+const AVISO_RETIRADA = 'El cliente eligió';
+
+/** Unidades que ocupa un pedido en el inventario, con el regalo incluido. */
+const unidadesDe = (o: Pick<Order, 'lines' | 'regalo'>) => [...o.lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...(o.regalo ? [{ productId: o.regalo.productId, qty: 1 }] : [])];
 
 export class OrderError extends Error {
   constructor(
@@ -271,13 +278,23 @@ export async function crearPedido(
 
   // --- reserva atómica de inventario (solo productos con control). Se devuelve si el pedido no llega a crearse,
   // y también si expira sin pagarse.
-  const reserva = await reservarInventario(lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+  if (tieneRegalo(subtotal) && (await obtenerStock(REGALO.productId)) !== 0) {
+    order.regalo = { productId: REGALO.productId, name: REGALO.nombre };
+  }
+  let reserva = await reservarInventario(unidadesDe(order));
+  if (!reserva.ok && order.regalo && reserva.productId === order.regalo.productId) {
+    // El regalo nunca impide la compra: si no alcanza, el pedido sigue sin él.
+    order.regalo = undefined;
+    reserva = await reservarInventario(unidadesDe(order));
+  }
+  if (order.regalo) registrar(order, { type: 'regalo', actor: 'sistema', message: `Lleva de regalo: ${order.regalo.name}. Empacarlo con el pedido.` });
   if (!reserva.ok) {
+    const falta = reserva;
     if (usoCuponReservado && cuponAplicado) await liberarUsoCupon(cuponAplicado.id);
-    const nombre = lines.find((l) => l.productId === reserva.productId)?.name ?? 'ese producto';
+    const nombre = lines.find((l) => l.productId === falta.productId)?.name ?? 'ese producto';
     throw new OrderError(
-      reserva.disponible > 0
-        ? `Solo quedan ${reserva.disponible} unidad(es) de ${nombre}. Ajusta la cantidad e intenta de nuevo.`
+      falta.disponible > 0
+        ? `Solo quedan ${falta.disponible} unidad(es) de ${nombre}. Ajusta la cantidad e intenta de nuevo.`
         : `${nombre} se agotó. Escríbenos por WhatsApp y te avisamos cuando haya de nuevo.`,
       'sin_stock'
     );
@@ -325,7 +342,7 @@ export async function crearPedido(
   } catch (error) {
     // El pedido no llegó a existir: se devuelve el uso reservado del cupón
     if (usoCuponReservado && cuponAplicado) await liberarUsoCupon(cuponAplicado.id);
-    if (inventarioReservado) await liberarInventario(lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+    if (inventarioReservado) await liberarInventario(unidadesDe(order));
     throw error;
   }
 
@@ -441,6 +458,18 @@ async function crearGuiaConCandado(orderId: string, cashOnDelivery?: number): Pr
     });
   }
 
+  // Pedidos hechos antes de retirar una transportadora: el pago vale, pero la guía la decide una persona.
+  if (esTransportadoraRetirada(pedido.selectedQuote.carrier)) {
+    return orders.update(orderId, (order) => {
+      if (order.shipment) return order;
+      const aviso = `${AVISO_RETIRADA} ${order.selectedQuote.carrier}, que ya no se usa. No se compró guía: envíalo con otra y usa «Cerrar a mano» o «Registrar guía hecha en Envía».`;
+      if (order.alerta === aviso) return order;
+      order.alerta = aviso;
+      registrar(order, { type: 'transportadora_retirada', actor: 'sistema', message: aviso });
+      return order;
+    });
+  }
+
   const proveedor = shippingProvider();
 
   try {
@@ -481,8 +510,9 @@ async function crearGuiaConCandado(orderId: string, cashOnDelivery?: number): Pr
     if (guia.providerBalance != null) {
       console.log(`[orchestrator] saldo en ${guia.provider} tras esta guía: ${guia.providerBalance}`);
     }
+    const cotizado = guia.cost + (quote ? quote.listCost - quote.cost : pedido.discount ?? 0); // precio completo: lo que pagó el cliente más lo que puso el vivero
     const diferenciaCosto =
-      guia.actualCost != null ? Math.round(guia.actualCost - guia.cost) : 0;
+      guia.actualCost != null ? Math.round(guia.actualCost - cotizado) : 0;
 
     const conGuia = await orders.update(orderId, (order) => {
       // Segunda verificación dentro de la escritura serializada: dos webhooks
@@ -525,9 +555,9 @@ async function crearGuiaConCandado(orderId: string, cashOnDelivery?: number): Pr
           actor: 'sistema',
           message:
             diferenciaCosto > 0
-              ? `La transportadora cobró ${diferenciaCosto} COP más de lo cotizado ($${guia.cost} → $${guia.actualCost}).`
-              : `La transportadora cobró ${Math.abs(diferenciaCosto)} COP menos de lo cotizado ($${guia.cost} → $${guia.actualCost}).`,
-          meta: { cotizado: guia.cost, cobrado: guia.actualCost },
+              ? `La transportadora cobró ${diferenciaCosto} COP más de lo cotizado ($${cotizado} → $${guia.actualCost}).`
+              : `La transportadora cobró ${Math.abs(diferenciaCosto)} COP menos de lo cotizado ($${cotizado} → $${guia.actualCost}).`,
+          meta: { cotizado, cobrado: guia.actualCost },
         });
       }
 
@@ -658,8 +688,8 @@ export async function rechazarPago(
  */
 async function volverAApartar(pedido: Order): Promise<boolean> {
   if (pedido.coupon) await reservarUsoCupon(pedido.coupon.id, undefined);
-  const reserva = await reservarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
-  const nombre = reserva.ok ? '' : pedido.lines.find((l) => l.productId === reserva.productId)?.name ?? 'un producto';
+  const reserva = await reservarInventario(unidadesDe(pedido));
+  const nombre = reserva.ok ? '' : pedido.lines.find((l) => l.productId === reserva.productId)?.name ?? pedido.regalo?.name ?? 'un producto';
   await orders.update(pedido.id, (order) => {
     if (reserva.ok) {
       registrar(order, { type: 'pago_tardio', actor: 'sistema', message: 'Se pagó después de vencer: se volvieron a apartar las unidades.' });
@@ -943,7 +973,7 @@ export async function cambiarGuia(
     };
     order.tracking = [{ status: 'created', description: `Guía generada con ${nueva.carrier}.`, occurredAt: ahora }];
     order.status = derivarEstado(order.payment, order.shipment);
-    if (order.alerta && anterior && order.alerta.includes(anterior.trackingNumber)) order.alerta = undefined;
+    if (order.alerta && ((anterior && order.alerta.includes(anterior.trackingNumber)) || order.alerta.startsWith(AVISO_RETIRADA))) order.alerta = undefined;
     registrar(order, {
       type: 'guia_cambiada',
       actor: 'admin',
@@ -1145,7 +1175,7 @@ export async function eliminarPedido(orderId: string, quien: string): Promise<Or
   if (!pedido.esPrueba) throw new OrderError('Solo se pueden eliminar pedidos marcados como prueba.', 'no_es_prueba');
   // Si dos personas pulsan a la vez, solo quien lo borra devuelve inventario y cupón.
   if (!(await orders.remove(orderId))) throw new OrderError('Ese pedido ya se había eliminado.', 'pedido_no_encontrado');
-  if (!pedido.reservaDevuelta && pedido.payment.status !== 'expired') await liberarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+  if (!pedido.reservaDevuelta && pedido.payment.status !== 'expired') await liberarInventario(unidadesDe(pedido));
   if (pedido.coupon && !pedido.reservaDevuelta) await liberarUsoCupon(pedido.coupon.id);
   console.info(`[pedidos] ${quien} eliminó el pedido de prueba ${pedido.reference}.`);
   return pedido;
@@ -1187,6 +1217,79 @@ export async function moverEstadoManual(orderId: string, quien: string, estado: 
     registrar(order, { type: 'estado_manual', actor: 'admin', message: `${quien} marcó el envío como «${etiqueta}» a mano${detalle ? `: ${detalle}` : ''}.` });
     return order;
   });
+}
+
+/**
+ * Cierra a mano un pedido que el vivero despachó por fuera (otra transportadora, mensajero, venta acordada por WhatsApp).
+ * Confirma el pago y registra el envío SIN comprar ninguna guía. Sirve también para pedidos vencidos o cancelados que al
+ * final sí se vendieron. No aplica si ya hay una guía viva: para eso están «Cambiar guía» y «Mover paso a mano».
+ */
+export async function cerrarManual(
+  orderId: string,
+  quien: string,
+  datos: { carrier: string; guia?: string; estado: 'created' | 'in_transit' | 'delivered'; nota?: string; avisarCliente: boolean }
+): Promise<Order | null> {
+  // El mismo candado de la guía: evita que un pago que se confirma en este instante compre una en paralelo.
+  const liberar = await tomarCandado(`guia:${orderId}`, 120);
+  if (!liberar) throw new OrderError('Se está generando la guía de este pedido. Espera un momento y actualiza.', 'guia_no_modificable');
+  try {
+    const pedido = await orders.byId(orderId);
+    if (!pedido) throw new OrderError('Pedido no encontrado.', 'pedido_no_encontrado');
+    if (pedido.selectedQuote.provider === 'pickup') throw new OrderError('Este pedido se recoge en tienda: aprueba el pago y márcalo como recogido.', 'guia_no_modificable');
+    if (pedido.shipment && !pedido.shipment.anulada) throw new OrderError('Este pedido ya tiene envío. Usa «Cambiar guía» o «Mover paso a mano».', 'guia_no_modificable');
+    if (datos.guia) {
+      const otro = await orders.byTrackingNumber(datos.guia);
+      if (otro && otro.id !== orderId) throw new OrderError(`Esa guía ya está en el pedido ${otro.reference}.`, 'guia_no_modificable');
+    }
+
+    let reactivar = false;
+    let recienPagado = false;
+    const detalle = (datos.nota ?? '').trim().slice(0, 400);
+    const cerrado = await orders.update(orderId, (order) => {
+      const ahora = new Date().toISOString();
+      recienPagado = order.payment.status !== 'approved';
+      reactivar = Boolean(order.reservaDevuelta) && recienPagado;
+      if (reactivar) order.reservaDevuelta = undefined;
+      if (recienPagado) {
+        order.payment.status = 'approved';
+        order.payment.approvedAt = ahora;
+        order.payment.verifiedBy = quien;
+      }
+      const anterior = order.shipment;
+      if (anterior) order.guiasAnuladas = [...(order.guiasAnuladas ?? []), { trackingNumber: anterior.trackingNumber, carrier: anterior.carrier, cancelledAt: ahora, cancelledBy: quien }];
+      order.shipment = {
+        provider: 'manual', status: datos.estado, carrier: datos.carrier, service: 'Envío por fuera de la página',
+        cost: order.shippingCost, trackingNumber: datos.guia || order.reference, createdAt: ahora, manual: { at: ahora, por: quien },
+      };
+      order.tracking.push({ status: datos.estado, description: `${etiquetaEnvio(datos.estado)} con ${datos.carrier}.`, occurredAt: ahora });
+      order.alerta = undefined;
+      order.sinExistencias = undefined;
+      order.status = derivarEstado(order.payment, order.shipment);
+      registrar(order, {
+        type: 'cierre_manual',
+        actor: 'admin',
+        message: `${quien} cerró el pedido a mano: ${recienPagado ? 'confirmó el pago y ' : ''}lo envió con ${datos.carrier}${datos.guia ? ` (guía ${datos.guia})` : ''}, sin comprar guía desde la página${detalle ? `. ${detalle}` : ''}.`,
+      });
+      return order;
+    });
+
+    if (cerrado && recienPagado) enviarSinFallar(enviarCompraMeta(cerrado.id), 'compra a Meta');
+    if (cerrado && datos.avisarCliente) {
+      if (recienPagado) enviarSinFallar(correoComprobante(cerrado), 'comprobante de pago');
+      if (datos.guia) enviarSinFallar(correoEnvio(cerrado), 'guía registrada a mano');
+    }
+    if (cerrado && reactivar && !(await volverAApartar(cerrado))) {
+      // Ya se despachó: no falta guía ni hay que devolver dinero, solo cuadrar las existencias.
+      await orders.update(orderId, (order) => {
+        order.sinExistencias = undefined;
+        order.alerta = 'Se cerró a mano, pero el inventario ya no tenía unidades: revisa las existencias de sus productos.';
+        return order;
+      });
+    }
+    return orders.byId(orderId);
+  } finally {
+    await liberar();
+  }
 }
 
 /** Devuelve el envío al seguimiento de la transportadora (deja de ser «a mano»). */
@@ -1324,7 +1427,7 @@ export async function expirarPendientes(): Promise<{ expirados: number; rescatad
     });
     if (!vencio) continue;
     if (devolver) {
-      await liberarInventario(pedido.lines.map((l) => ({ productId: l.productId, qty: l.qty })));
+      await liberarInventario(unidadesDe(pedido));
       if (pedido.coupon) await liberarUsoCupon(pedido.coupon.id);
     }
     expirados++;
