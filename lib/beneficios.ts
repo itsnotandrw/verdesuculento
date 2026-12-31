@@ -1,22 +1,28 @@
 /**
- * Beneficios por valor de compra: regalo y apoyo al envío. Se usan igual en el navegador (para mostrarlos) y en el
+ * Regalos sorpresa y ayuda de envío por valor de compra. Se usan igual en el navegador (para mostrarlos) y en el
  * servidor (para aplicarlos). `compra` = productos con promociones, antes del cupón.
  */
 
-/** El vivero paga parte del envío por transportadora. El tope solo cuida envíos muy caros. */
-export const APOYO_ENVIO = { activo: false, desde: 250_000, parte: 0.5, tope: 50_000 };
+/**
+ * Regalos por compra, de menor a mayor. Mientras falta, el sitio solo dice «regalo sorpresa»; el nombre se revela al
+ * desbloquearlo. No se cobran ni suman peso a la cotización: el envío cuesta lo mismo con regalo o sin él. La unidad se
+ * descuenta del inventario de `productId`; si se agota, ese regalo deja de ofrecerse.
+ */
+export const REGALOS = [
+  { desde: 100_000, productId: 'MCO1628491841', nombre: 'Micorrizas 500 g', frase: 'Para que tu planta enraíce mejor' },
+  { desde: 300_000, productId: 'MCO1714726464', nombre: 'Suculenta de colección', frase: '¿Cuál te tocará? La descubres al abrir tu caja' },
+] as const;
 
-/** Envío gratis con la transportadora más barata; quien elige otra paga solo la diferencia. */
-export const ENVIO_GRATIS = { activo: false, desde: 500_000 };
+export const regalosDe = (compra: number) => REGALOS.filter((r) => compra >= r.desde);
 
-/** Regalo por compra. No se cobra ni suma peso a la cotización: el envío cuesta lo mismo con regalo o sin él. */
-export const REGALO = { activo: true, desde: 100_000, productId: 'MCO1628491841', nombre: 'Micorrizas 500 g' };
+/**
+ * Ayuda de envío: el vivero paga la mitad solo donde el envío sale barato frente a la compra. Depende del costo real y no
+ * de la ciudad: con plantas pesadas hasta una ciudad cercana sale cara. No se anuncia; aparece cuando aplica.
+ */
+export const AYUDA_ENVIO = { desde: 300_000, hastaParte: 0.15, paga: 0.5, tope: 25_000 };
 
-/** Cuánto paga el vivero de un envío. `masBarato` = el precio más bajo entre las transportadoras cotizadas. */
-export function apoyoEnvio(compra: number, costo: number, masBarato: number): number {
-  if (ENVIO_GRATIS.activo && compra >= ENVIO_GRATIS.desde) return Math.min(costo, masBarato);
-  if (!APOYO_ENVIO.activo || compra < APOYO_ENVIO.desde || costo <= 0) return 0;
-  return Math.min(APOYO_ENVIO.tope, Math.floor((costo * APOYO_ENVIO.parte) / 100) * 100);
+/** Cuánto paga el vivero de un envío. */
+export function ayudaEnvio(compra: number, costo: number): number {
+  if (compra < AYUDA_ENVIO.desde || costo <= 0 || costo > compra * AYUDA_ENVIO.hastaParte) return 0;
+  return Math.min(AYUDA_ENVIO.tope, Math.floor((costo * AYUDA_ENVIO.paga) / 100) * 100);
 }
-
-export const tieneRegalo = (compra: number) => REGALO.activo && compra >= REGALO.desde;

@@ -6,7 +6,7 @@
 
 import { autorizarAdmin, fallo, ok } from '@/lib/api';
 import { almacenamiento, orders } from '@/lib/orders/store';
-import { etiquetaEnvioPedido, etiquetaEstadoPedido, type Order } from '@/lib/orders/types';
+import { etiquetaEnvioPedido, etiquetaEstadoPedido, regalosDelPedido, type Order } from '@/lib/orders/types';
 import { paymentProvider } from '@/lib/payments';
 import { shippingProvider } from '@/lib/shipping';
 import { sincronizarSeguimientos } from '@/lib/orders/orchestrator';
@@ -35,7 +35,7 @@ function resumen(order: Order) {
     total: order.total,
     subtotal: order.subtotal,
     shippingCost: order.shippingCost,
-    regalo: order.regalo?.name,
+    regalos: regalosDelPedido(order).map((r) => r.name),
     apoyoEnvio: order.discount ?? 0,
     envioElegido: order.selectedQuote.carrier,
     metodo: order.payment.method,

@@ -10,7 +10,7 @@ import AvisoPedidoPendiente from './AvisoPedidoPendiente';
 import PrecioPromo from './PrecioPromo';
 import { bloquearScroll, desbloquearScroll } from '@/lib/scroll-lock';
 import BotonCatalogo from '@/components/BotonCatalogo';
-import Beneficios from '@/components/Beneficios';
+import RegalosSorpresa from '@/components/RegalosSorpresa';
 
 export default function MiniCart() {
   const { items, open, setOpen, updateQty, remove, subtotal, count, linePrice } = useCart();
@@ -100,7 +100,7 @@ export default function MiniCart() {
 
         {items.length > 0 && (
           <div className="minicart-footer">
-            <Beneficios compra={subtotal} />
+            <RegalosSorpresa compra={subtotal} visible={open} />
             <div className="minicart-row total">
               <span>Subtotal</span>
               <span>{formatCOP(subtotal)}</span>
@@ -116,22 +116,10 @@ export default function MiniCart() {
             >
               Finalizar compra <span className="btn-arrow">→</span>
             </Link>
-            <button
-              type="button"
-              className="btn btn-ghost"
-              style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
-              onClick={() => setOpen(false)}
-            >
-              Seguir comprando
-            </button>
-            <Link
-              href="/carrito"
-              className="btn btn-ghost"
-              style={{ width: '100%', justifyContent: 'center', marginTop: 10 }}
-              onClick={() => setOpen(false)}
-            >
-              Ver carrito completo
-            </Link>
+            <div className="minicart-otros">
+              <button type="button" className="btn btn-ghost" onClick={() => setOpen(false)}>Seguir comprando</button>
+              <Link href="/carrito" className="btn btn-ghost" onClick={() => setOpen(false)}>Ver carrito</Link>
+            </div>
           </div>
         )}
       </aside>

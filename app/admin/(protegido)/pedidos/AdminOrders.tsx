@@ -367,7 +367,7 @@ function Detalle({ pedido, ahora, trabajando, accionar }: { pedido: Pedido; ahor
           {pedido.lineas.map((l, i) => (
             <p key={i} className="ped-producto"><span>{l.name} ×{l.qty}</span><span className="adm-money">{formatCOP(l.unitPrice * l.qty)}</span></p>
           ))}
-          {pedido.regalo && <p className="ped-producto"><b>Empacar regalo: {pedido.regalo}</b><span>$0</span></p>}
+          {pedido.regalos.map((r) => <p key={r} className="ped-producto"><b>Empacar regalo: {r}</b><span>$0</span></p>)}
           <p className="ped-producto"><span>Envío{pedido.esRecogerEnTienda ? '' : ` · eligió ${pedido.envioElegido}`}</span><span className="adm-money">{formatCOP(pedido.shippingCost)}</span></p>
           {pedido.apoyoEnvio > 0 && <p className="adm-hint">El envío completo vale {formatCOP(pedido.shippingCost + pedido.apoyoEnvio)}: el vivero pone {formatCOP(pedido.apoyoEnvio)}.</p>}
         </section>

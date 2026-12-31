@@ -43,7 +43,7 @@ export const MISMO_DIA_MUNICIPIOS = ['Bogotá', 'Chía', 'Soacha'] as const;
 /** Para que llegue hoy, la compra tiene que hacerse antes de esta hora (hora de Bogotá, 24 h). 12 = mediodía. */
 export const MISMO_DIA_HORA_CORTE = 12;
 /** Cómo se dice en el sitio. */
-export const MISMO_DIA_CORTE_TEXTO = 'antes de las 12:00 m.';
+export const MISMO_DIA_CORTE_TEXTO = 'antes de las 12 pm';
 
 /** Tiempo de entrega publicado en el sitio. */
 export const TIEMPO_ENTREGA = '1 a 3 días hábiles';

@@ -70,8 +70,8 @@ export const env = {
     provider: str('SHIPPING_PROVIDER', 'tarifa-propia'),
 
     /**
-     * Apagado aquí a propósito (se ignora SHIPPING_FREE_FROM): el envío gratis por valor de compra vive en
-     * lib/beneficios.ts, que el navegador también usa. Encender los dos lo aplicaría dos veces.
+     * Apagado aquí a propósito (se ignora SHIPPING_FREE_FROM): el vivero ya no da envío gratis por valor de compra.
+     * La ayuda con el envío está en lib/beneficios.ts (AYUDA_ENVIO); encender esto se sumaría a ella.
      */
     freeShippingFrom: 0,
 

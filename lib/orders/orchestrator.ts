@@ -25,7 +25,7 @@ import { aplicarCupon, precioProducto } from '@/lib/promo-precios';
 import { campanasVigentes } from '@/lib/promo-servidor';
 import { tomarCandado } from '@/lib/orders/candado';
 import { liberar as liberarInventario, obtenerStock, reservar as reservarInventario } from '@/lib/inventario';
-import { REGALO, tieneRegalo } from '@/lib/beneficios';
+import { regalosDe } from '@/lib/beneficios';
 import { toCents } from '@/lib/money';
 import { transaccionesPorReferencia, wompiProvider } from '@/lib/payments/providers/wompi';
 import { liberarUsoCupon, reservarUsoCupon } from '@/lib/promotions-store';
@@ -47,13 +47,26 @@ import {
   type Order,
   type OrderLine,
   type PaymentMethodId,
-  type ShipmentStatus, etiquetaEnvio,
+  type ShipmentStatus, etiquetaEnvio, regalosDelPedido,
 } from './types';
 
 const AVISO_RETIRADA = 'El cliente eligió';
 
-/** Unidades que ocupa un pedido en el inventario, con el regalo incluido. */
-const unidadesDe = (o: Pick<Order, 'lines' | 'regalo'>) => [...o.lines.map((l) => ({ productId: l.productId, qty: l.qty })), ...(o.regalo ? [{ productId: o.regalo.productId, qty: 1 }] : [])];
+/** Aparta el inventario del pedido. Un regalo nunca impide la compra: si no alcanza, se sigue sin él. */
+async function apartarConRegalos(o: Pick<Order, 'lines' | 'regalos' | 'regalo'>) {
+  let regalos = regalosDelPedido(o);
+  for (;;) {
+    const reserva = await reservarInventario(unidadesDe({ lines: o.lines, regalos }));
+    if (reserva.ok || !regalos.some((r) => r.productId === reserva.productId)) return { reserva, regalos };
+    regalos = regalos.filter((r) => r.productId !== reserva.productId);
+  }
+}
+
+/** Unidades que ocupa un pedido en el inventario, con los regalos incluidos. */
+const unidadesDe = (o: Pick<Order, 'lines' | 'regalos' | 'regalo'>) => [
+  ...o.lines.map((l) => ({ productId: l.productId, qty: l.qty })),
+  ...regalosDelPedido(o).map((r) => ({ productId: r.productId, qty: 1 })),
+];
 
 export class OrderError extends Error {
   constructor(
@@ -278,16 +291,16 @@ export async function crearPedido(
 
   // --- reserva atómica de inventario (solo productos con control). Se devuelve si el pedido no llega a crearse,
   // y también si expira sin pagarse.
-  if (tieneRegalo(subtotal) && (await obtenerStock(REGALO.productId)) !== 0) {
-    order.regalo = { productId: REGALO.productId, name: REGALO.nombre };
+  order.regalos = [];
+  for (const r of regalosDe(subtotal)) {
+    if ((await obtenerStock(r.productId)) !== 0) order.regalos.push({ productId: r.productId, name: r.nombre });
   }
-  let reserva = await reservarInventario(unidadesDe(order));
-  if (!reserva.ok && order.regalo && reserva.productId === order.regalo.productId) {
-    // El regalo nunca impide la compra: si no alcanza, el pedido sigue sin él.
-    order.regalo = undefined;
-    reserva = await reservarInventario(unidadesDe(order));
+  const apartado = await apartarConRegalos(order);
+  const reserva = apartado.reserva;
+  order.regalos = apartado.regalos;
+  if (order.regalos.length > 0) {
+    registrar(order, { type: 'regalo', actor: 'sistema', message: `Lleva de regalo: ${order.regalos.map((r) => r.name).join(' y ')}. Empacar con el pedido.` });
   }
-  if (order.regalo) registrar(order, { type: 'regalo', actor: 'sistema', message: `Lleva de regalo: ${order.regalo.name}. Empacarlo con el pedido.` });
   if (!reserva.ok) {
     const falta = reserva;
     if (usoCuponReservado && cuponAplicado) await liberarUsoCupon(cuponAplicado.id);
@@ -688,10 +701,11 @@ export async function rechazarPago(
  */
 async function volverAApartar(pedido: Order): Promise<boolean> {
   if (pedido.coupon) await reservarUsoCupon(pedido.coupon.id, undefined);
-  const reserva = await reservarInventario(unidadesDe(pedido));
-  const nombre = reserva.ok ? '' : pedido.lines.find((l) => l.productId === reserva.productId)?.name ?? pedido.regalo?.name ?? 'un producto';
+  const { reserva, regalos } = await apartarConRegalos(pedido);
+  const nombre = reserva.ok ? '' : pedido.lines.find((l) => l.productId === reserva.productId)?.name ?? 'un producto';
   await orders.update(pedido.id, (order) => {
     if (reserva.ok) {
+      order.regalos = regalos;
       registrar(order, { type: 'pago_tardio', actor: 'sistema', message: 'Se pagó después de vencer: se volvieron a apartar las unidades.' });
     } else {
       order.sinExistencias = true;

@@ -1,7 +1,7 @@
 /**
  * Limpieza de textos importados de Mercado Libre.
  *
- * La tienda solo da envío gratis desde cierto valor de compra (lib/beneficios.ts), pero varias publicaciones y preguntas
+ * La tienda no da envío gratis, pero varias publicaciones y preguntas
  * traídas de Mercado Libre lo prometen siempre: el comprador ve un cobro que no esperaba y es publicidad engañosa. El
  * catálogo vive en Redis, así que se limpia al leerlo y no en data/catalog.ts.
  */

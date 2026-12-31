@@ -25,7 +25,7 @@ interface PublicOrder {
   shippingCost: number;
   couponDiscount?: number;
   couponCode?: string;
-  regalo?: string;
+  regalos?: string[];
   envioPorConfirmar?: boolean;
   guiaEnCambio?: boolean;
   lines: Array<{ name: string; qty: number; unitPrice: number; listPrice?: number; promo?: string; color: string; size: string }>;
@@ -518,7 +518,7 @@ export default function OrderStatus({
               </div>
             </div>
           ))}
-          {pedido.regalo && <div className="linea-regalo"><span>{pedido.regalo}</span><span>Regalo</span></div>}
+          {pedido.regalos?.map((r) => <div key={r} className="linea-regalo"><span>{r}</span><span>Regalo</span></div>)}
 
           <div style={{ borderTop: '1px solid var(--border)', paddingTop: 16, marginTop: 18 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 12, fontSize: 14, marginBottom: 8 }}>

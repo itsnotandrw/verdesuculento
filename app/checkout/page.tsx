@@ -11,7 +11,7 @@ import { RECOGER_TIENDA_QUOTE_ID, DIRECCION_RECOGIDA } from '@/lib/shipping/cons
 import FotoCarrito from '@/components/FotoCarrito';
 import PrecioPromo from '@/components/PrecioPromo';
 import CuponBox from '@/components/CuponBox';
-import Beneficios, { LineaRegalo } from '@/components/Beneficios';
+import RegalosSorpresa, { LineasRegalo } from '@/components/RegalosSorpresa';
 import { LogoEnvio, LogoPago } from '@/components/LogosCheckout';
 import { useCupon } from '@/hooks/useCupon';
 import { tokenRecaptcha } from '@/lib/recaptcha-cliente';
@@ -24,7 +24,7 @@ import ConfianzaCompra from '@/components/ConfianzaCompra';
 import { CLAVE_ENLACE, VIGENCIA_ENLACE_MS } from '@/lib/enlace-compra';
 import { guardarDestino, leerDestino } from '@/lib/destino';
 
-const STEPS = ['Envío', 'Pago'];
+const STEPS = ['Envío', 'Tus datos', 'Pago'];
 
 interface Quote {
   id: string;
@@ -119,6 +119,7 @@ export default function CheckoutPage() {
   const { items, subtotal, count, clear, couponCode, anotarPendiente } = useCart();
 
   const [step, setStep] = useState(0);
+  const [atras, setAtras] = useState(false); // hacia dónde se desliza el paso que entra
   const [form, setForm] = useState<FormData>(INITIAL_FORM);
   const [errors, setErrors] = useState<Partial<Record<keyof FormData, string>>>({});
   const [modoEntrega, setModoEntrega] = useState<'domicilio' | 'recoger'>('domicilio');
@@ -177,6 +178,13 @@ export default function CheckoutPage() {
     const volvio = (e: PageTransitionEvent) => { if (e.persisted) setEnviando(false); };
     window.addEventListener('pageshow', volvio);
     return () => window.removeEventListener('pageshow', volvio);
+  }, []);
+
+  const irAlPaso = useRef<(n: number) => void>(() => undefined);
+  useEffect(() => {
+    const alVolver = (e: PopStateEvent) => irAlPaso.current(Number((e.state as { paso?: number } | null)?.paso ?? 0));
+    window.addEventListener('popstate', alVolver);
+    return () => window.removeEventListener('popstate', alVolver);
   }, []);
 
   // El municipio que ya eligió (en un producto o en su zona de cultivo) llega puesto, y el que elija aquí se recuerda.
@@ -388,53 +396,74 @@ export default function CheckoutPage() {
     setDatosGuardados(false);
   };
 
-  const validarEnvio = (): boolean => {
+  /** Qué le falta a un campo, o null si está bien. Sirve para el chulo verde y para no dejar pasar datos malos. */
+  const problema = (campo: keyof FormData): string | null => {
+    const v = form[campo].trim();
+    if (!v) return 'Requerido';
+    if (campo === 'nombreCompleto' && v.split(/\s+/).length < 2) return 'Escribe nombre y apellido';
+    if (campo === 'email' && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v)) return 'Email inválido';
+    if (campo === 'telefono' && v.replace(/\D/g, '').length < 7) return 'Teléfono inválido';
+    return null;
+  };
+  const camposDelPaso = (n: number): Array<keyof FormData> => {
+    if (n === 0) return modoEntrega === 'recoger' ? [] : ['departamento', 'ciudad', ...(eligiendoOtro ? (['ciudadOtra'] as const) : [])];
+    if (n === 1) return modoEntrega === 'recoger' ? CAMPOS_REQUERIDOS_RECOGER : CAMPOS_REQUERIDOS_DOMICILIO.filter((c) => c !== 'departamento' && c !== 'ciudad');
+    return [];
+  };
+  const pasoListo = (n: number) => camposDelPaso(n).every((c) => !problema(c)) && (n !== 0 || (!!quoteId && !cotizando)) && (n !== 2 || (!!metodo && autorizaDatos));
+
+  const llevarAlQueFalta = () => setTimeout(() => {
+    // El primero que falta Y se ve: con el buscador de municipio, las listas de departamento y ciudad quedan ocultas.
+    const falta = Array.from(document.querySelectorAll<HTMLElement>('.checkout-input[aria-invalid="true"]')).find((e) => e.offsetParent !== null);
+    falta?.focus({ preventScroll: true });
+    falta?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, 50);
+
+  const mostrarPaso = (n: number) => {
+    setAtras(n < step);
+    setStep(n);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+  // El botón «atrás» del celular vuelve al paso anterior en vez de sacar al cliente del checkout.
+  irAlPaso.current = (n) => { if (n !== step && (n < step || Array.from({ length: n }, (_, i) => i).every(pasoListo))) mostrarPaso(n); };
+  const volver = (n = step - 1) => window.history.go(n - step);
+
+  const continuar = () => {
     const nuevos: Partial<Record<keyof FormData, string>> = {};
-    const requeridos = modoEntrega === 'recoger' ? CAMPOS_REQUERIDOS_RECOGER : CAMPOS_REQUERIDOS_DOMICILIO;
-    for (const campo of requeridos) {
-      if (!form[campo].trim()) nuevos[campo] = 'Requerido';
-    }
-    // El municipio manual solo es obligatorio cuando se eligió "Otro
-    // municipio…"; el resto del tiempo el campo no se muestra siquiera.
-    if (modoEntrega === 'domicilio' && eligiendoOtro && !form.ciudadOtra.trim()) {
-      nuevos.ciudadOtra = 'Requerido';
-    }
-    if (form.nombreCompleto.trim() && form.nombreCompleto.trim().split(/\s+/).length < 2) {
-      nuevos.nombreCompleto = 'Escribe nombre y apellido';
-    }
-    if (form.email.trim() && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(form.email)) {
-      nuevos.email = 'Email inválido';
-    }
-    if (form.telefono.replace(/\D/g, '').length < 7) {
-      nuevos.telefono = nuevos.telefono ?? 'Teléfono inválido';
-    }
+    for (const c of camposDelPaso(step)) { const p = problema(c); if (p) nuevos[c] = p; }
     setErrors(nuevos);
-    return Object.keys(nuevos).length === 0;
+    if (Object.keys(nuevos).length > 0) { llevarAlQueFalta(); return; }
+    if (step === 0) {
+      if (cotizando) return;
+      if (!quoteId) {
+        if (quotes.length > 0) setErrorEnvio('Elige una opción de envío para continuar.');
+        document.querySelector('.opciones-envio')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        return;
+      }
+    }
+    if (step === 2) { void confirmarPedido(); return; }
+    (document.activeElement as HTMLElement | null)?.blur?.(); // cierra el teclado
+    window.history.pushState({ paso: step + 1 }, '');
+    mostrarPaso(step + 1);
   };
 
-  const continuarAPago = () => {
-    if (!validarEnvio()) {
-      // En celular los campos quedan muy arriba del botón: se lleva al cliente al primero que falta.
-      setTimeout(() => {
-        // El primero que falta Y se ve: con el buscador de municipio, las listas de departamento y ciudad quedan ocultas.
-        const falta = Array.from(document.querySelectorAll<HTMLElement>('.checkout-input[aria-invalid="true"]')).find((e) => e.offsetParent !== null);
-        falta?.focus({ preventScroll: true });
-        falta?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }, 50);
-      return;
-    }
-    if (!quoteId) {
-      setErrorEnvio('Elige una opción de envío para continuar.');
-      document.querySelector('.opciones-envio')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      return;
-    }
-    setStep(1);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  /** «Siguiente» del teclado: pasa al campo que sigue y, en el último, al paso que sigue. */
+  const alEnter = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const todos = Array.from(document.querySelectorAll<HTMLInputElement>('.checkout-fields-grid input.checkout-input')).filter((i) => i.offsetParent !== null);
+    const sigue = todos[todos.indexOf(e.currentTarget) + 1];
+    if (sigue) sigue.focus(); else continuar();
   };
 
   const confirmarPedido = async () => {
-    if (!quoteId || !metodo) return;
-    if (!autorizaDatos) { setFaltaAutorizar(true); return; }
+    if (!metodo) return;
+    if (!quoteId) { setErrorPedido('El envío cambió. Vuelve al paso «Envío» y elige una opción.'); return; }
+    if (!autorizaDatos) {
+      setFaltaAutorizar(true);
+      document.getElementById('checkout-autoriza')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      return;
+    }
     setEnviando(true);
     setErrorPedido(null);
 
@@ -522,6 +551,7 @@ export default function CheckoutPage() {
           {errors[f.field] && (
             <span style={{ color: '#ef4444', textTransform: 'none', letterSpacing: 0 }}>({errors[f.field]})</span>
           )}
+          {f.field !== 'notas' && !problema(f.field) && <Chulo className="campo-listo" />}
         </label>
 
         {f.field === 'departamento' ? (
@@ -569,6 +599,8 @@ export default function CheckoutPage() {
             placeholder={f.placeholder}
             value={form[f.field]}
             onChange={(e) => updateField(f.field, e.target.value)}
+            onKeyDown={alEnter}
+            enterKeyHint="next"
             aria-invalid={!!errors[f.field]}
             className="checkout-input"
             style={{ borderColor: errors[f.field] ? '#ef4444' : undefined }}
@@ -578,37 +610,40 @@ export default function CheckoutPage() {
     );
   };
 
+  // Un solo botón, que dice qué sigue. Con el paso completo se enciende (color de compra y brillo).
+  const buscandoEnvio = step === 0 && cotizando;
+  const botonContinuar = (
+    <button type="button" className={`btn btn-seguir ${pasoListo(step) ? 'btn-comprar-ya' : 'btn-primary'}`} onClick={continuar} disabled={enviando || buscandoEnvio || (step === 2 && !metodo)}>
+      {enviando ? <><span className="spinner-sm" /> Creando pedido…</>
+        : buscandoEnvio ? <><span className="spinner-sm" /> Cotizando…</>
+        : step === 0 && camposDelPaso(0).some((c) => problema(c)) ? 'Elegir municipio'
+        : <>{['Continuar', 'Ir a pagar', 'Confirmar pedido'][step]} <span className="btn-arrow">→</span></>}
+    </button>
+  );
+
   return (
     <div className="page-section pag-checkout" style={{ paddingTop: 120 }}>
       <div className="container" style={{ maxWidth: 960 }}>
         {!enviando && <AvisoPedidoPendiente />}
-        <div className="checkout-steps" role="navigation" aria-label="Pasos del checkout">
+        <ol className="pasos" aria-label="Pasos de la compra">
           {STEPS.map((s, i) => (
-            <div key={s} style={{ display: 'flex', alignItems: 'center', flex: i < STEPS.length - 1 ? 1 : undefined, minWidth: 0 }}>
-              <div style={{
-                width: 36, height: 36, borderRadius: '50%',
-                background: i <= step ? 'var(--accent)' : 'var(--bg-elev)',
-                border: `1px solid ${i <= step ? 'var(--accent)' : 'var(--border)'}`,
-                display: 'grid', placeItems: 'center',
-                fontFamily: 'var(--font-mono)', fontSize: 13, fontWeight: 600,
-                color: i <= step ? 'var(--accent-fg)' : 'var(--fg-mute)',
-                flexShrink: 0,
-              }}>
-                {i < step ? '✓' : i + 1}
-              </div>
-              <span style={{ marginLeft: 10, fontSize: 14, color: i === step ? 'var(--fg)' : 'var(--fg-dim)', fontWeight: i === step ? 500 : 400 }}>{s}</span>
-              {i < STEPS.length - 1 && <div style={{ flex: 1, height: 1, background: 'var(--border)', margin: '0 16px', minWidth: 12 }} />}
-            </div>
+            <li key={s} className={i < step ? 'hecho' : i === step ? 'actual' : ''} aria-current={i === step ? 'step' : undefined}>
+              <button type="button" disabled={i >= step || enviando} onClick={() => volver(i)} aria-label={i < step ? `Volver a ${s}` : s}>
+                <span className="paso-bola">{i < step ? <Chulo /> : i + 1}</span>
+                <span className="paso-nombre">{s}</span>
+              </button>
+            </li>
           ))}
-        </div>
+        </ol>
 
+        <div className="checkout-layout">
+        <div key={step} className={`paso-panel${atras ? ' atras' : ''}`}>
         {step === 0 && (
-          <div className="checkout-layout">
-            <div style={{ minWidth: 0 }}>
-              <h2 className="display checkout-title">Información de envío</h2>
+            <>
+              <h2 className="display checkout-title">{modoEntrega === 'domicilio' ? '¿A dónde enviamos?' : 'Recoge en el vivero'}</h2>
 
               {/* --- domicilio vs. recoger en tienda --- */}
-              <div style={{ display: 'flex', gap: 10, marginBottom: 28, flexWrap: 'wrap' }}>
+              <div className="modo-entrega" style={{ display: 'flex', gap: 10, marginBottom: 28 }}>
                 <button
                   type="button"
                   className={`chip ${modoEntrega === 'domicilio' ? 'active' : ''}`}
@@ -621,7 +656,7 @@ export default function CheckoutPage() {
                   className={`chip ${modoEntrega === 'recoger' ? 'active' : ''}`}
                   onClick={() => elegirModo('recoger')}
                 >
-                  Recoger en tienda — gratis
+                  Recoger gratis
                 </button>
               </div>
 
@@ -634,7 +669,6 @@ export default function CheckoutPage() {
 
               {modoEntrega === 'domicilio' && (
                 <>
-                  <div className="eyebrow paso-titulo">1 · ¿A dónde enviamos?</div>
                   {!listaDestino && (
                     <div className="destino-buscador" style={{ marginBottom: 18 }}>
                       {form.departamento && form.ciudad && form.ciudad !== OTRO_MUNICIPIO && !cambiandoDestino ? (
@@ -717,10 +751,10 @@ export default function CheckoutPage() {
               {/* --- opciones de envío --- */}
               <div className="opciones-envio">
                 <div className="eyebrow" style={{ marginBottom: 16 }}>Opciones de envío</div>
-                <Beneficios compra={subtotal} conEnvio={modoEntrega === 'domicilio'} />
+                <RegalosSorpresa compra={subtotal} ayuda={quote && !quote.costLabel ? quote.listCost - quote.cost : 0} />
 
                 {modoEntrega === 'domicilio' && (!form.departamento || !ciudadEfectiva) ? (
-                  <p className="checkout-hint">Elige departamento y ciudad para ver el costo del envío.</p>
+                  <p className="checkout-hint">Elige tu municipio y aquí ves cuánto vale el envío.</p>
                 ) : cotizando ? (
                   <p className="checkout-hint"><span className="spinner-sm" /> Cotizando con las transportadoras…</p>
                 ) : errorEnvio ? (
@@ -777,7 +811,18 @@ export default function CheckoutPage() {
                 )}
               </div>
 
-              <div className="eyebrow paso-titulo paso-datos">{modoEntrega === 'domicilio' ? '2 · Tus datos' : 'Tus datos'}</div>
+            </>
+        )}
+
+        {step === 1 && (
+            <>
+              <h2 className="display checkout-title">{modoEntrega === 'domicilio' ? '¿Quién lo recibe?' : '¿Quién lo recoge?'}</h2>
+              {quote && (
+                <button type="button" className="paso-resumen" onClick={() => volver(0)}>
+                  <span><b>{modoEntrega === 'domicilio' ? `${ciudadEfectiva}, ${form.departamento}` : 'Recoger en tienda'}</b>{modoEntrega === 'domicilio' && <> · envío {quote.costLabel ? 'por confirmar' : quote.cost === 0 ? 'gratis' : formatCOP(quote.cost)}</>}</span>
+                  <u>Cambiar</u>
+                </button>
+              )}
               {datosGuardados && (
                 <p className="checkout-hint" style={{ margin: '-4px 0 14px' }}>
                   Puse tus datos de la última compra en este celular.{' '}
@@ -791,31 +836,12 @@ export default function CheckoutPage() {
                   : <button type="button" className="ver-notas" onClick={() => setVerNotas(true)}>+ Añadir apto, torre o punto de referencia</button>)}
               </div>
 
-              <button className="btn btn-primary solo-pc" style={{ marginTop: 32 }} onClick={continuarAPago}>
-                Continuar al pago <span className="btn-arrow">→</span>
-              </button>
-            </div>
-
-            <OrderSummary items={items} subtotal={subtotal} envio={envio} total={total} quote={quote} descuentoCupon={descuentoCupon} cuponCode={cupon.code} recargoCod={recargoCod} />
-          </div>
+            </>
         )}
 
-        {step === 0 && (
-          <div className="barra-continuar solo-celular">
-            <div>
-              <span>{quote ? (quote.costLabel ? 'Total sin domicilio' : 'Total con envío') : 'Productos'}</span>
-              <strong>{formatCOP(quote ? total : subtotal - descuentoCupon)}</strong>
-            </div>
-            <button type="button" className="btn btn-primary" onClick={continuarAPago}>
-              Continuar <span className="btn-arrow">→</span>
-            </button>
-          </div>
-        )}
-
-        {step === 1 && (
-          <div className="checkout-layout">
-            <div style={{ minWidth: 0 }}>
-              <h2 className="display checkout-title">Método de pago</h2>
+        {step === 2 && (
+            <>
+              <h2 className="display checkout-title">¿Cómo quieres pagar?</h2>
 
               <div style={{ display: 'grid', gap: 10 }}>
                 {metodos.map((m) => (
@@ -857,7 +883,7 @@ export default function CheckoutPage() {
                 <p style={{ marginTop: 20, fontSize: 13, color: '#ef4444', lineHeight: 1.5 }}>{errorPedido}</p>
               )}
 
-              <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 28, fontSize: 13, lineHeight: 1.55, color: 'var(--fg-dim)' }}>
+              <label id="checkout-autoriza" style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginTop: 28, fontSize: 13, lineHeight: 1.55, color: 'var(--fg-dim)' }}>
                 <input
                   type="checkbox"
                   checked={autorizaDatos}
@@ -872,26 +898,37 @@ export default function CheckoutPage() {
               </label>
               {faltaAutorizar && <p role="alert" style={{ fontSize: 12.5, color: '#ef4444', marginTop: 8 }}>Marca la casilla para poder confirmar tu pedido.</p>}
 
-              <div style={{ display: 'flex', gap: 12, marginTop: 20, flexWrap: 'wrap' }}>
-                <button className="btn btn-ghost" onClick={() => setStep(0)} disabled={enviando}>← Volver</button>
-                <button className="btn btn-primary" onClick={confirmarPedido} disabled={enviando || !metodo}>
-                  {enviando ? (
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <span className="spinner-sm" /> Creando pedido…
-                    </span>
-                  ) : (
-                    <>Confirmar pedido <span className="btn-arrow">→</span></>
-                  )}
-                </button>
-              </div>
               <AvisoRecaptcha />
-            </div>
-
-            <OrderSummary items={items} subtotal={subtotal} envio={envio} total={total} quote={quote} descuentoCupon={descuentoCupon} cuponCode={cupon.code} recargoCod={recargoCod} />
-          </div>
+            </>
         )}
+
+          <div className="paso-botones">
+            {step > 0 && <button type="button" className="btn btn-ghost" onClick={() => volver()} disabled={enviando}>← Volver</button>}
+            <span className="solo-pc">{botonContinuar}</span>
+          </div>
+        </div>
+
+        <OrderSummary items={items} subtotal={subtotal} envio={envio} total={total} quote={quote} descuentoCupon={descuentoCupon} cuponCode={cupon.code} recargoCod={recargoCod} />
+        </div>
+
+        <div className="barra-continuar solo-celular">
+          <div>
+            <span>{quote ? (quote.costLabel ? 'Total sin domicilio' : 'Total con envío') : 'Productos'}</span>
+            <strong>{formatCOP(quote ? total : subtotal - descuentoCupon)}</strong>
+          </div>
+          {botonContinuar}
+        </div>
       </div>
     </div>
+  );
+}
+
+/** Chulo que se dibuja al aparecer. */
+function Chulo({ className = '' }: { className?: string }) {
+  return (
+    <svg className={`chulo ${className}`} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
+      <path pathLength={1} d="M5 13l4 4L19 7" />
+    </svg>
   );
 }
 
@@ -950,7 +987,7 @@ function OrderSummary({
             <div className="mono" style={{ fontSize: 13, flexShrink: 0 }}><PrecioPromo unit={linePrice(item).unit} list={linePrice(item).list} qty={item.qty} /></div>
           </div>
         ))}
-        <LineaRegalo compra={subtotal} />
+        <LineasRegalo compra={subtotal} />
       </div>
 
       <CuponBox />

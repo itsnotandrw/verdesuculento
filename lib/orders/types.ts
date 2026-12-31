@@ -205,7 +205,9 @@ export interface Order {
 
   /** Ids de webhook ya procesados. Base de la idempotencia. */
   processedEventIds: string[];
-  /** Regalo por valor de compra: se empaca con el pedido, no se cobra ni cuenta en el peso del envío. */
+  /** Regalos por valor de compra: se empacan con el pedido, no se cobran ni cuentan en el peso del envío. */
+  regalos?: Array<{ productId: string; name: string }>;
+  /** Pedidos del 30-dic-2026, cuando había un solo regalo. */
   regalo?: { productId: string; name: string };
   /** Algo raro que una persona debe revisar (pago anulado, monto distinto…). Se ve en rojo en el panel. */
   alerta?: string;
@@ -257,7 +259,7 @@ export interface PublicOrder {
   shippingCost: number;
   couponDiscount?: number;
   couponCode?: string;
-  regalo?: string;
+  regalos?: string[];
   /** La guía anterior quedó cancelada y todavía no se registra la nueva. */
   guiaEnCambio?: boolean;
   /** Entrega el mismo día sin valor definido: el vivero lo confirma por WhatsApp (no es "gratis"). */
@@ -346,6 +348,8 @@ export function derivarEstado(payment: OrderPayment, shipment?: OrderShipment): 
   }
 }
 
+export const regalosDelPedido = (o: Pick<Order, 'regalos' | 'regalo'>) => o.regalos ?? (o.regalo ? [o.regalo] : []);
+
 export function toPublicOrder(order: Order): PublicOrder {
   return {
     reference: order.reference,
@@ -365,7 +369,7 @@ export function toPublicOrder(order: Order): PublicOrder {
     shippingCost: order.shippingCost,
     couponDiscount: order.couponDiscount,
     couponCode: order.coupon?.code,
-    regalo: order.regalo?.name,
+    regalos: regalosDelPedido(order).map((r) => r.name),
     envioPorConfirmar: order.selectedQuote.provider === 'local' && order.selectedQuote.cost === 0,
     lines: order.lines.map((l) => ({
       name: l.name,

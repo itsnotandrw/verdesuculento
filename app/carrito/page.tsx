@@ -13,7 +13,7 @@ import AvisoPedidoPendiente from '@/components/AvisoPedidoPendiente';
 import { guardarDestino, leerDestino } from '@/lib/destino';
 import PrecioPromo from '@/components/PrecioPromo';
 import CuponBox from '@/components/CuponBox';
-import Beneficios from '@/components/Beneficios';
+import RegalosSorpresa from '@/components/RegalosSorpresa';
 import { useCupon } from '@/hooks/useCupon';
 import BotonCatalogo from '@/components/BotonCatalogo';
 import { abrirCatalogo } from '@/components/BotonCatalogo';
@@ -276,7 +276,7 @@ export default function CartPage() {
               )}
             </div>
 
-            <Beneficios compra={subtotal} conEnvio={modoEntrega === 'domicilio'} />
+            <RegalosSorpresa compra={subtotal} />
 
             <CuponBox />
 

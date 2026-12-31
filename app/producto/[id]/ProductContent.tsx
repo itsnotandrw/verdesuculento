@@ -22,7 +22,7 @@ import type { Product, ProductColor } from '@/types';
 import { MISMO_DIA_MUNICIPIOS, TIEMPO_ENTREGA, MISMO_DIA_CORTE_TEXTO } from '@/data/contacto';
 import { usePromo } from '@/context/PromoContext';
 import PrecioPromo from '@/components/PrecioPromo';
-import { Truck } from 'lucide-react';
+import { Truck, Zap } from 'lucide-react';
 import AptitudZona from '@/components/AptitudZona';
 import { climasDe, textoClima } from '@/lib/clima';
 import { useAgotado } from '@/hooks/useAgotados';
@@ -40,7 +40,7 @@ interface Props {
 }
 
 export default function ProductContent({ product, related, crossSell, tituloH1 }: Props) {
-  const { add, count } = useCart();
+  const { add, items, setOpen } = useCart();
   const agotado = useAgotado(product.id);
   const router = useRouter();
   const [activeColor, setActiveColor] = useState<ProductColor>(product.colors[0]);
@@ -267,19 +267,16 @@ export default function ProductContent({ product, related, crossSell, tituloH1 }
                   Añadir al carrito — {formatCOP(precioQty.unit * qty)} <span className="btn-arrow">→</span>
                 </button>
                 <button
-                  className="btn btn-ghost"
-                  style={{ justifyContent: 'center' }}
+                  className="btn btn-comprar-ya"
                   onClick={() => {
-                    // Si el carrito ya tiene algo, se respeta tal cual —
-                    // "comprar ya" no debe pisar lo que el cliente armó. Pero
-                    // con el carrito vacío, mandarlo a un checkout sin nada
-                    // que pagar es un callejón sin salida: se agrega este
-                    // producto primero.
-                    if (count === 0) handleAdd();
+                    // Lo que ya había en el carrito se respeta, pero este producto siempre va en la compra. Si ya estaba
+                    // (acaba de añadirlo), no se suma otra vez.
+                    if (!items.some((i) => i.product.id === product.id && i.color.hex === activeColor.hex && i.size === activeSize)) handleAdd();
+                    setOpen(false); // sin el panel del carrito encima del checkout
                     router.push('/checkout');
                   }}
                 >
-                  Comprar ya
+                  <Zap size={18} fill="currentColor" aria-hidden /> Comprar ya
                 </button>
                 </>)}
               </div>

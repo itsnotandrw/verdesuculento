@@ -17,7 +17,7 @@ export interface Pedido {
   direccion: string;
   total: number;
   shippingCost: number;
-  regalo?: string;
+  regalos: string[];
   /** Parte del envío que paga el vivero. */
   apoyoEnvio: number;
   /** Transportadora que eligió el cliente al comprar. */

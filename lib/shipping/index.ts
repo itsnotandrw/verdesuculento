@@ -14,7 +14,7 @@ import { enviaProvider } from './providers/envia';
 import type { QuoteRequest, ShippingAddress, ShippingParcel, ShippingQuote } from './types';
 import { RECOGER_TIENDA_QUOTE_ID } from './constants';
 import { aplicaMismoDia, cotizacionMismoDia } from './mismo-dia';
-import { apoyoEnvio } from '@/lib/beneficios';
+import { ayudaEnvio } from '@/lib/beneficios';
 
 export { logisticaDe, armarPaquete } from './paquete';
 export { RECOGER_TIENDA_QUOTE_ID } from './constants';
@@ -51,11 +51,9 @@ export function shippingProvider(): ShippingProvider {
 
 /** Cotiza contra el proveedor activo. */
 export async function cotizar(request: QuoteRequest): Promise<ShippingQuote[]> {
-  // El vivero paga parte del envío desde cierto valor (no en contra entrega). `listCost` conserva el precio completo.
-  const cotizadas = await shippingProvider().quote(request);
-  const masBarato = Math.min(...cotizadas.filter((q) => !q.costLabel).map((q) => q.cost));
-  const opciones = cotizadas.map((q) =>
-    request.cashOnDelivery || q.costLabel ? q : { ...q, cost: q.cost - apoyoEnvio(request.merchandiseValue, q.cost, masBarato) });
+  // Donde el envío sale barato frente a la compra, el vivero paga una parte (no en contra entrega). `listCost` conserva el precio completo.
+  const opciones = (await shippingProvider().quote(request)).map((q) =>
+    request.cashOnDelivery || q.costLabel ? q : { ...q, cost: q.cost - ayudaEnvio(request.merchandiseValue, q.cost) });
   // Bogotá, Chía y Soacha, antes de la hora de corte: además de la transportadora, entrega el mismo día (no aplica a contra entrega).
   if (!request.cashOnDelivery && aplicaMismoDia(request.destination)) return [cotizacionMismoDia(), ...opciones];
   return opciones;
