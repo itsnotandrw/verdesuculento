@@ -4,10 +4,10 @@
  */
 
 /** El vivero paga parte del envío por transportadora. El tope solo cuida envíos muy caros. */
-export const APOYO_ENVIO = { activo: true, desde: 250_000, parte: 0.5, tope: 50_000 };
+export const APOYO_ENVIO = { activo: false, desde: 250_000, parte: 0.5, tope: 50_000 };
 
 /** Envío gratis con la transportadora más barata; quien elige otra paga solo la diferencia. */
-export const ENVIO_GRATIS = { activo: true, desde: 500_000 };
+export const ENVIO_GRATIS = { activo: false, desde: 500_000 };
 
 /** Regalo por compra. No se cobra ni suma peso a la cotización: el envío cuesta lo mismo con regalo o sin él. */
 export const REGALO = { activo: true, desde: 100_000, productId: 'MCO1628491841', nombre: 'Micorrizas 500 g' };
